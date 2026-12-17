@@ -1,5 +1,7 @@
 # redditapis-mcp
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-redditapis-redditapis-mcp-ddf91a7e/badge.svg)](https://www.tensorblock.co/mcp/servers/github-redditapis-redditapis-mcp-ddf91a7e)
+
 [![npm version](https://img.shields.io/npm/v/redditapis-mcp)](https://www.npmjs.com/package/redditapis-mcp)
 [![npm downloads](https://img.shields.io/npm/dm/redditapis-mcp)](https://www.npmjs.com/package/redditapis-mcp)
 [![license](https://img.shields.io/npm/l/redditapis-mcp)](./LICENSE)
