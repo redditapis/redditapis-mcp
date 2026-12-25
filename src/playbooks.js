@@ -86,7 +86,7 @@ A profile of one community, built before anything is posted into it, from the ca
 4. **Who enforces them.** \`reddit_subreddit_moderators\` returns the team with each moderator's permissions and when they joined. A team of one, or a team whose newest member joined years ago, is a different moderation posture from an active rota.
 5. **What does well.** \`reddit_subreddit_top\` with \`t: "month"\` and again with \`t: "year"\`. The month view is the current format; the year view is what endures.
 6. **What is being posted now.** \`reddit_subreddit_posts\` with \`sort: "new"\` for the unfiltered intake, and \`sort: "rising"\` for what the community is picking up this hour.
-7. **How fast the room moves.** \`reddit_subreddit_comments\` streams the newest comments across the whole subreddit. Two calls a few minutes apart give the real comment rate, which decides whether a post has hours of visibility or minutes.
+7. **How fast the room moves.** \`reddit_subreddit_comments\` streams a sample of the subreddit's newest comments. Two calls a few minutes apart give a reading of the comment rate, which decides whether a post has hours of visibility or minutes; a page marked \`coverage: sampled\` covers only a few threads, so read its rate as a floor.
 8. **Whether posts survive.** \`reddit_post_visibility\` on a handful of the newest posts. A removed post still returns when fetched by id, so the post alone does not answer this. A verdict of \`undecidable\` is a real answer.
 
 ## Reading the result

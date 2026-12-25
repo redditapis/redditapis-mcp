@@ -230,6 +230,48 @@ export function postIdOf(v) {
   return m ? m[1].toLowerCase() : null;
 }
 
+// How the API reads a post reference on the comment check: a bare id or t3_ fullname, a reddit.com or redd.it link
+// with or without its scheme, or a /r/... path. Returns { id } for a post and { problem } for a value the API answers
+// 400 for (a billed read). It follows the API's own steps.
+const REF_SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
+const REF_BARE_HOST = /^(?:[a-z0-9-]+\.)*(?:reddit\.com|redd\.it)(?::\d+)?\//i;
+export function readPostRef(field, raw) {
+  const t = String(raw).trim();
+  const v = t.startsWith("/") ? `https://www.reddit.com${t}` : t;
+  if (field === "url" || REF_SCHEME.test(v) || REF_BARE_HOST.test(v)) {
+    if (!/[/.]/.test(v)) return { problem: "`url` takes the post's link; a bare post id goes in `post_id`." };
+    const notReddit = { problem: `\`${field}\` is not a reddit.com or redd.it link; send the post's Reddit link, or its id in \`post_id\`.` };
+    let u;
+    try {
+      u = new URL(REF_SCHEME.test(v) ? v : `https://${v}`);
+    } catch {
+      return notReddit;
+    }
+    // As in the API: a trailing dot is ignored when asking whether the host is Reddit's, but not when asking whether
+    // it is the short redd.it form.
+    const named = u.hostname.toLowerCase();
+    const host = named.replace(/\.$/, "");
+    const short = named === "redd.it" || named === "www.redd.it";
+    const reddit = host === "reddit.com" || host.endsWith(".reddit.com") || host === "redd.it" || host === "www.redd.it";
+    if (!/^https?:$/.test(u.protocol) || u.username || u.password || !reddit) return notReddit;
+    const path = u.pathname.replace(/\/{2,}/g, "/").replace(/\.json(\/?)$/i, "$1");
+    if (short) {
+      const seg = path.split("/").filter(Boolean);
+      const m = seg.length === 1 ? /^(?:t3_)?([A-Za-z0-9]{1,16})$/i.exec(seg[0]) : null;
+      return m ? { id: m[1].toLowerCase() } : { problem: `\`${field}\` is a redd.it link without a post id; one looks like https://redd.it/1abcde.` };
+    }
+    if (/^\/r\/[^/]+\/s\/[^/]+\/?$/i.test(path)) {
+      return { problem: `\`${field}\` is a Reddit share link, which does not hold the post id; open it and send the link it lands on, or the post id in \`post_id\`.` };
+    }
+    const m = /\/(?:comments|gallery)\/([A-Za-z0-9]{1,16})(?:\/|$)/.exec(path);
+    return m ? { id: m[1].toLowerCase() } : { problem: `\`${field}\` is a Reddit link that does not point at a post; a post link contains /comments/<id>/.` };
+  }
+  const kind = /^(t\d)_/i.exec(v);
+  if (kind && kind[1].toLowerCase() === "t1") return { problem: `\`${field}\` is a comment id (t1_); send the id or link of the post the comment is on.` };
+  const m = /^(?:t3_)?([A-Za-z0-9]{1,16})$/i.exec(v);
+  return m ? { id: m[1].toLowerCase() } : { problem: `\`${field}\` does not name a Reddit post; send a post id ('1abcde'), a t3_ fullname or the post's link.` };
+}
+
 // The tool catalog. Path params are {name}/{id} placeholders. Monitor/webhook
 // tools additionally carry `write`/`destructive` and, for POST tools whose
 // body nests a filter_spec, `filterSpecFields` (see buildBody below).
@@ -254,11 +296,50 @@ export const TOOLS = [
     path: "/api/reddit/comments/verify",
     method: "POST",
     description:
-      "Checks whether specific Reddit comments still EXIST and are publicly visible, in one batch of up to 100 ids. A READ despite being a POST (ids travel in the body because a hundred of them exceed a URL's length); it costs the same as any other read and changes nothing on Reddit. It distinguishes 'deleted by the author', 'removed by a moderator' and 'still there', which a normal comment fetch cannot. Accepts bare ids and t1_-prefixed fullnames interchangeably. Returns one row per id, in request order, each with a status. Example: ids=['n5abcde','t1_n5fghij'].",
+      "Checks whether Reddit comments still EXIST and are publicly visible. Two inputs. By id: `ids`, a batch of up to 100, one row per id in request order, each with a status that tells 'deleted by the author' (deleted) from 'removed by a moderator' (removed) from 'still there' (live), which a normal comment fetch cannot; not_found is an id Reddit has no comment for, and not_shown or unknown appear only when each comment had to be read from its own page (unknown: nothing was learned about that id, so a later call can still answer). Bare ids and t1_-prefixed fullnames mix freely. With no comment id: `post_id` (or `url`) plus the comment's `text`, and `author` when known; one thread is read and one row comes back, with status found (carrying the comment's id and permalink; `exact` is true when the text is the whole comment, and `matches` counts the comments holding the text, so above 1 the row may be a different comment), not_found (the whole thread was read and no comment holds the text; `meta.comments_without_text` above 0 means a [removed] or [deleted] comment may be the one) or not_sent (the miss proves nothing: Reddit did not send the whole thread, or the text holds a link this read could not see; `meta.note` says which, and what to try). The two inputs are alternatives: ids, or a post with text. A READ despite being a POST (the inputs travel in the body); it costs the same as any other read and changes nothing on Reddit. Examples: ids=['n5abcde','t1_n5fghij']; post_id='1abcde', text='the opening sentence of the comment'.",
     shape: {
-      ids: z.array(z.string().min(1)).min(1).max(100).describe(
-        "Comment ids to check, 1 to 100 per call. Bare id ('n5abcde') or fullname ('t1_n5abcde'), mixed freely. Reddit's own batch lookup caps at 100 per call. Required.",
+      ids: z.array(z.string().min(1)).min(1).max(100).optional().describe(
+        "Comment ids to check, 1 to 100 per call. Bare id ('n5abcde') or fullname ('t1_n5abcde'), mixed freely. Reddit's own batch lookup caps at 100 per call. Required unless `post_id` or `url` is sent with `text`.",
       ),
+      post_id: z.string().optional().describe(
+        "The post the comment is on, for a comment whose id is unknown: a post id ('1abcde'), a t3_ fullname or the post's link. Goes with `text`; not combined with `ids`.",
+      ),
+      url: z.string().optional().describe(
+        "The post's link (it contains /comments/<id>/), in place of `post_id`. A share link (/s/...) is not accepted: it does not hold the post id. Goes with `text`; not combined with `ids`.",
+      ),
+      text: z.string().max(10000).optional().describe(
+        "The comment's text, or a part of it that starts at a word, up to 10,000 characters. Case, spacing, punctuation and markdown are ignored in the match. Required with `post_id` or `url`.",
+      ),
+      author: z.string().optional().describe(
+        "Only with `text`: match only this Reddit user's comments (no u/ prefix needed). A comment whose account was deleted still matches by its text.",
+      ),
+    },
+    // An empty string counts as not sent, as the API reads it, and so does a `post_id` or `url` of only spaces. A
+    // `text` or `author` of only spaces is refused: with a post, the API answers 400 for one (a billed read), as it
+    // does for the post references and authors refused below. `ids` mixed with a by-text input is refused by choice:
+    // the API would ignore the extra, and the caller would not learn which of the two inputs was used.
+    validate: (args) => {
+      const blank = ["text", "author"].find((k) => typeof args[k] === "string" && args[k] !== "" && args[k].trim() === "");
+      if (blank) return `\`${blank}\` is blank; leave it out or send a value.`;
+      const has = (k) => args[k] !== undefined && args[k] !== null && (typeof args[k] === "string" ? args[k].trim() !== "" : true);
+      const byPost = has("post_id") || has("url");
+      if (has("ids") && (byPost || has("text") || has("author"))) return "send either `ids`, or `post_id` (or `url`) with `text`, not both.";
+      if (has("ids")) {
+        const empty = Array.isArray(args.ids) && args.ids.some((id) => typeof id !== "string" || /^(?:t1_)?\s*$/i.test(id.trim()));
+        return empty ? "`ids` holds an empty id; send comment ids like 'n5abcde' or 't1_n5abcde'." : null;
+      }
+      if (!byPost && !has("text")) return "`ids` is required, or `post_id` (or `url`) with `text`.";
+      if (!byPost) return "`post_id` (or `url`) is required with `text`.";
+      if (!has("text")) return "`text` is required with `post_id` or `url`.";
+      const refs = ["url", "post_id"].filter(has).map((k) => [k, readPostRef(k, args[k])]);
+      const bad = refs.find(([, r]) => r.problem);
+      if (bad) return bad[1].problem;
+      const known = refs.filter(([, r]) => r.id);
+      if (known.length === 2 && known[0][1].id !== known[1][1].id) return "`post_id` and `url` name different posts; send one of them.";
+      if (has("author") && !/^(?!t[0-9]+_)[A-Za-z0-9_-]{1,20}$/i.test(String(args.author).trim().replace(/^\/?u(?:ser)?\//i, ""))) {
+        return "`author` is one Reddit username ('spez', not a t2_ fullname): letters, digits, underscore or hyphen, at most 20 characters.";
+      }
+      return null;
     },
   },
   {
@@ -629,7 +710,7 @@ export const TOOLS = [
     name: "reddit_subreddit_comments",
     path: "/api/reddit/sub/{name}/comments",
     description:
-      "Streams the NEWEST comments across an entire subreddit (Reddit's /r/<name>/comments feed), not one post's thread. Returns comments with body, author, score, subreddit, the parent post link, and timestamp, plus an `after` cursor. Repeated calls surface new comments in a community as they are posted. Example: name='python'.",
+      "Streams a SAMPLE of a subreddit's newest comments (Reddit's /r/<name>/comments feed), not one post's thread and not every comment in the community. Returns comments with body, author, score, subreddit, the parent post link, and timestamp, plus an `after` cursor. When Reddit refuses its full comment feed, the page is rebuilt from up to 6 of the subreddit's newest and hot threads (up to 100 comments read from each) and is marked `coverage: sampled`; comments in other threads are not included, and `after` pages only through that sample. Example: name='python'.",
     shape: {
       name: z.string().min(1).describe(
         "Subreddit name WITHOUT the r/ prefix (e.g. 'python'). Required (path parameter).",

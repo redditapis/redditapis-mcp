@@ -28,7 +28,9 @@ export const INPUT_ALIASES = [
   // Only where `subreddit` is the one required subreddit (a listing or a submit), never an optional search filter.
   { alias: "name", canonical: "subreddit", applies: (tool) => shapeHas(tool, "subreddit") && !tool.shape.subreddit.isOptional() && !isArraySchema(tool.shape.subreddit) },
   { alias: "comment_id", canonical: "id", applies: (tool) => pathHas(tool, "/comment/{id}") },
-  { alias: "id", canonical: "post_id", applies: (tool) => shapeHas(tool, "post_id") },
+  // Not on a tool that also takes `ids` (the comment check): there `id` reads as a comment id, and moving it onto
+  // `post_id` would read the wrong thread.
+  { alias: "id", canonical: "post_id", applies: (tool) => shapeHas(tool, "post_id") && !shapeHas(tool, "ids") },
   { alias: "username", canonical: "to_username", applies: (tool) => shapeHas(tool, "to_username") },
   { alias: "subreddit", canonical: "sub", applies: (tool) => shapeHas(tool, "sub") },
 ];
