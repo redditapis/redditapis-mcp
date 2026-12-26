@@ -148,7 +148,7 @@ async function call(name, args) {
     // `id` is not an input here: it would read as a comment id, and it is never moved onto `post_id`
     [{ id: "n5abcde", text: "great tool" }, /`post_id` \(or `url`\) is required with `text`/],
     [{ id: "n5abcde" }, /`ids` is required/],
-    // what the API would answer 400 for (a billed read) stops here
+    // what the API would answer 400 for stops here
     [{ post_id: "t1_n5abcde", text: "words" }, /`post_id` is a comment id \(t1_\)/],
     [{ post_id: "not a post", text: "words" }, /`post_id` does not name a Reddit post/],
     [{ url: "https://example.com/x", text: "words" }, /`url` is not a reddit\.com or redd\.it link/],

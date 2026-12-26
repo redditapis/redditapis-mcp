@@ -232,7 +232,7 @@ export function postIdOf(v) {
 
 // How the API reads a post reference on the comment check: a bare id or t3_ fullname, a reddit.com or redd.it link
 // with or without its scheme, or a /r/... path. Returns { id } for a post and { problem } for a value the API answers
-// 400 for (a billed read). It follows the API's own steps.
+// 400 for. It follows the API's own steps.
 const REF_SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
 const REF_BARE_HOST = /^(?:[a-z0-9-]+\.)*(?:reddit\.com|redd\.it)(?::\d+)?\//i;
 export function readPostRef(field, raw) {
@@ -296,7 +296,7 @@ export const TOOLS = [
     path: "/api/reddit/comments/verify",
     method: "POST",
     description:
-      "Checks whether Reddit comments still EXIST and are publicly visible. Two inputs. By id: `ids`, a batch of up to 100, one row per id in request order, each with a status that tells 'deleted by the author' (deleted) from 'removed by a moderator' (removed) from 'still there' (live), which a normal comment fetch cannot; not_found is an id Reddit has no comment for, and not_shown or unknown appear only when each comment had to be read from its own page (unknown: nothing was learned about that id, so a later call can still answer). Bare ids and t1_-prefixed fullnames mix freely. With no comment id: `post_id` (or `url`) plus the comment's `text`, and `author` when known; one thread is read and one row comes back, with status found (carrying the comment's id and permalink; `exact` is true when the text is the whole comment, and `matches` counts the comments holding the text, so above 1 the row may be a different comment), not_found (the whole thread was read and no comment holds the text; `meta.comments_without_text` above 0 means a [removed] or [deleted] comment may be the one) or not_sent (the miss proves nothing: Reddit did not send the whole thread, or the text holds a link this read could not see; `meta.note` says which, and what to try). The two inputs are alternatives: ids, or a post with text. A READ despite being a POST (the inputs travel in the body); it costs the same as any other read and changes nothing on Reddit. Examples: ids=['n5abcde','t1_n5fghij']; post_id='1abcde', text='the opening sentence of the comment'.",
+      "Checks whether Reddit comments still EXIST and are publicly visible. Two inputs. By id: `ids`, a batch of up to 100, one row per id in request order, each with a status that tells 'deleted by the author' (deleted) from 'removed by a moderator' (removed) from 'still there' (live), which a normal comment fetch cannot; not_found is an id Reddit has no comment for, and not_shown or unknown appear only when each comment had to be read from its own page (unknown: nothing was learned about that id, so a later call can still answer). Bare ids and t1_-prefixed fullnames mix freely. With no comment id: `post_id` (or `url`) plus the comment's `text`, and `author` when known; one thread is read and one row comes back, with status found (carrying the comment's id and permalink; `exact` is true when the text is the whole comment, and `matches` counts the comments holding the text, so above 1 the row may be a different comment), not_found (the whole thread was read and no comment holds the text; `meta.comments_without_text` above 0 means a [removed] or [deleted] comment may be the one) or not_sent (the miss proves nothing: Reddit did not send the whole thread, or the text holds a link or a picture this read could not see; `meta.note` says which, and what to try). The two inputs are alternatives: ids, or a post with text. A READ despite being a POST (the inputs travel in the body); it costs the same as any other read and changes nothing on Reddit. Examples: ids=['n5abcde','t1_n5fghij']; post_id='1abcde', text='the opening sentence of the comment'.",
     shape: {
       ids: z.array(z.string().min(1)).min(1).max(100).optional().describe(
         "Comment ids to check, 1 to 100 per call. Bare id ('n5abcde') or fullname ('t1_n5abcde'), mixed freely. Reddit's own batch lookup caps at 100 per call. Required unless `post_id` or `url` is sent with `text`.",
@@ -315,7 +315,7 @@ export const TOOLS = [
       ),
     },
     // An empty string counts as not sent, as the API reads it, and so does a `post_id` or `url` of only spaces. A
-    // `text` or `author` of only spaces is refused: with a post, the API answers 400 for one (a billed read), as it
+    // `text` or `author` of only spaces is refused: with a post, the API answers 400 for one, as it
     // does for the post references and authors refused below. `ids` mixed with a by-text input is refused by choice:
     // the API would ignore the extra, and the caller would not learn which of the two inputs was used.
     validate: (args) => {
