@@ -134,10 +134,10 @@ A few conventions across the catalog:
 |---|---|---|
 | `reddit_subreddit_posts` | `GET /api/reddit/posts` | List a subreddit's posts by `sort` (`new`, `hot`, `top`, `rising`, `controversial`, `best`). A signed-out `rising` read is served as hot and says so in `sort_served`. |
 | `reddit_feedback_list` | `GET /feedback` | List the reports this account has sent, newest first, with their status. The way back to a report whose id was not kept. Free. |
-| `reddit_verify_comments` | `POST /api/reddit/comments/verify` | Check whether up to 100 specific comments still exist and are publicly visible. A read despite the POST; tells 'deleted by author' from 'removed by a mod' from 'still there'. |
+| `reddit_verify_comments` | `POST /api/reddit/comments/verify` | Check whether up to 100 specific comments still exist and are publicly visible, by id; or find one comment with no id from its post plus its text. A read despite the POST; tells 'deleted by author' from 'removed by a mod' from 'still there'. |
 | `reddit_home_feed` | `GET /api/reddit/feed` | Read YOUR OWN Reddit home feed. Needs your `reddit_session` and `loid` from `POST /api/reddit/login` (a REST call, not an MCP tool); they travel as headers, never in the URL. |
 | `reddit_subreddit_top` | `GET /api/reddit/sub/{name}/top` | Top posts of a subreddit for a time window (`t`). |
-| `reddit_subreddit_comments` | `GET /api/reddit/sub/{name}/comments` | Stream the newest comments across an entire subreddit (not one post's thread). |
+| `reddit_subreddit_comments` | `GET /api/reddit/sub/{name}/comments` | Stream a sample of a subreddit's newest comments (not one post's thread, and not every comment). |
 | `reddit_subreddit_about` | `GET /api/reddit/sub/{name}/about` | A subreddit's public metadata: title, description, subscriber and active-user counts, type, NSFW flag. |
 | `reddit_subreddit_can_post` | `GET /api/reddit/sub/{name}/can-post` | Before posting: whether a post here can go through (`allowed` true, false or unknown), with a reason code per block, the posting requirements and the post rules. |
 | `reddit_subreddits_batch` | `GET /api/reddit/subreddits/batch` | Up to 100 subreddits in one call by name, with the names Reddit did not return in `missing`. |

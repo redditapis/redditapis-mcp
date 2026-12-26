@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.23.0 (2026-12-25)
+
+One tool takes a second input and two descriptions are corrected (76 tools).
+
+- `reddit_verify_comments`: besides `ids`, it takes a post (`post_id` or `url`) with `text`, and optionally `author`, to find a comment whose id is unknown. Each result reads `found`, `not_found` or `not_sent`. `ids` sent together with the post inputs, only half of the post inputs, a share link, a comment id in `post_id`, or `post_id` and `url` naming different posts is refused before any request, with the reason. An empty string counts as not sent; a `text` or `author` of only spaces, a link on another site or to something other than a post, and an `author` that is not one username are refused too. The `id` alias of `post_id` is not offered on this tool, where `id` would read as a comment id (feedback dc20153d, c8127328).
+- `reddit_subreddit_comments` and the subreddit-audit playbook say what the route returns: a sample of a subreddit's newest comments, marked `coverage: sampled` when the page is rebuilt from a few threads, so its rate is a floor and not a full count (feedback 82147aff).
+
 ## 0.22.1 (2026-11-24)
 
 Docs only, no tool change (76 tools).

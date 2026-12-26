@@ -524,7 +524,7 @@ if (direct) {
   // classifier can give. A new playbook is added here in the same commit.
   const PLAYBOOK_HASHES = {
     "playbook://competitor-mention-watch": "8936905e965ce6cb",
-    "playbook://subreddit-audit": "bcb8641362874660",
+    "playbook://subreddit-audit": "b68242dd6bbf210f",
     "playbook://pain-point-mining": "94954b42476e9f43",
   };
   assert.equal(Object.keys(PLAYBOOK_HASHES).length, contents.length, "every served playbook needs a pinned hash, and every pin a playbook");
