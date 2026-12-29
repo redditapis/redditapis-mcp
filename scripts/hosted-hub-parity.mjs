@@ -31,7 +31,10 @@ export const DEFAULT_HUB_URL = "https://www.redditapis.com/mcp";
 // build: "Reddit MCP: 45 Tools for Claude, Cursor and VS Code". It is rendered
 // from the same constant the page's title-vs-table assertion checks, so a title
 // that says N means the table has N rows.
-const TITLE_RE = /<title>\s*Reddit MCP:\s*(\d+)\s+Tools\b[^<]*<\/title>/i;
+//
+// 2026-12-26: the page became "Reddit MCP Server: 76 Tools ...", so the check could not evaluate after 0.23.0 although
+// hub and catalog agreed. "Server" is optional: both titles state the count.
+const TITLE_RE = /<title>\s*Reddit MCP(?:\s+Server)?:\s*(\d+)\s+Tools\b[^<]*<\/title>/i;
 
 // The hub lists EVERY tool tools/list returns: the REST-backed ones and the local
 // ones (path null, such as reddit_explain, which answers from the catalog itself),
@@ -67,7 +70,7 @@ export const HUB_FILES = [
 export function hubVerdict({ catalogCount, hubCount, hubUrl = DEFAULT_HUB_URL, version = "" }) {
   if (!Number.isInteger(hubCount)) {
     return { ok: false, code: 2, lines: [
-      `[hub-parity] CANNOT EVALUATE: ${hubUrl} answered, but its <title> no longer carries "Reddit MCP: N Tools".`,
+      `[hub-parity] CANNOT EVALUATE: ${hubUrl} answered, but its <title> no longer carries "Reddit MCP: N Tools" or "Reddit MCP Server: N Tools".`,
       "  Either the hub changed its title shape (update TITLE_RE here) or the page is not the hub. Not a pass.",
     ] };
   }
