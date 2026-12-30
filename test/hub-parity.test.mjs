@@ -14,6 +14,9 @@ const ok = (m) => { n += 1; console.log(`  [ok  ] ${m}`); };
   const live = '<html><head><title>Reddit MCP: 45 Tools for Claude, Cursor and VS Code</title></head></html>';
   assert.equal(parseHubToolCount(live), 45);
   assert.equal(parseHubToolCount('<title>Reddit MCP: 46 Tools for Claude</title>'), 46);
+  // The title since 2026-12-26: "Server" before the colon, the same count.
+  assert.equal(parseHubToolCount('<title>Reddit MCP Server: 76 Tools for Claude, Cursor and VS Code</title>'), 76);
+  assert.equal(parseHubToolCount('<title>Reddit MCP Client: 76 Tools for Claude</title>'), null, "another product's title is not the hub");
   assert.equal(parseHubToolCount("<title>Reddit API pricing</title>"), null, "a title without the count reads null, never 0");
   assert.equal(parseHubToolCount("no title at all"), null);
   assert.equal(parseHubToolCount(null), null);

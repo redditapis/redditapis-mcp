@@ -592,7 +592,7 @@ export const TOOLS = [
     name: "reddit_user_profile",
     path: "/api/reddit/user/{name}",
     description:
-      "Fetches a Reddit user's public profile by username. Returns account info: username, id, karma (post + comment), account age, verified/employee flags, and avatar. Example: name='spez'.",
+      "Fetches a Reddit user's public profile by username. Returns account info: username, id, karma (post + comment), account age, verified/employee flags, and avatar. A suspended account answers with is_suspended: true; an account Reddit does not know answers 404. Example: name='spez'.",
     shape: {
       name: z.string().min(1).describe(
         "Reddit username WITHOUT the u/ prefix (e.g. 'spez'). Required (path parameter).",
@@ -843,7 +843,7 @@ export const TOOLS = [
     name: "reddit_users_batch",
     path: "/api/reddit/users/batch",
     description:
-      "Up to 100 Reddit accounts in one call, by t2_ fullname (the `author_info.fullname` every post and comment result carries): a `users` list (name, created, link, comment and total karma, profile image, NSFW profile flag), `requested`, `returned`, and `missing` (deleted, suspended or nonexistent accounts). Reddit has no batch read by username, so this takes ids only. One read at the standard read price. Example: ids='t2_16b0vi,t2_abc12'.",
+      "Up to 100 Reddit accounts in one call, by t2_ fullname (the `author_info.fullname` every post and comment result carries): a `users` list (name, created, link, comment and total karma, profile image, NSFW profile flag), `requested`, `returned`, and `missing` (ids Reddit does not know). It cannot tell whether an account is suspended or removed; the profile read for one username can. Reddit has no batch read by username, so this takes ids only. One read at the standard read price. Example: ids='t2_16b0vi,t2_abc12'.",
     shape: {
       ids: z.string().min(1).describe("Comma-separated t2_ account fullnames, up to 100. The t2_ prefix is required."),
     },
