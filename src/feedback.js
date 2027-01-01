@@ -1,20 +1,23 @@
 // src/feedback.js, the local half of reddit_feedback_send.
 //
-// Claude Code's own feedback tool works like this: the model drafts a report at
-// a high-signal moment, the harness writes it to a LOCAL queue, and nothing
-// leaves the machine until the user reviews the queue and approves. That
-// consent step is what makes it safe to let a model draft freely. This module
-// gives redditapis.com customers the same loop inside whatever MCP client
-// they already use: action "draft" appends to ~/.redditapis/feedback-queue.json
+// TWO YESES, ONE PER STEP. The model offers a report in one sentence and drafts
+// only after the user agrees (the policy text is in the server instructions,
+// src/server.js); the draft then waits in a queue until the user reviews it and
+// names it to send. Drafting needs its own yes because the queue is not always
+// on the user's machine: a local install keeps it in
+// ~/.redditapis/feedback-queue.json, the hosted server keeps it server-side.
+// Action "draft" appends to the queue
 // and sends nothing; "list" shows the drafts; "send" posts ONLY the ids the user
 // named to POST /feedback (free, not metered); "discard" drops them.
 //
-// The tool DESCRIPTION in src/tools.js is the product: it names
-// the trigger moments and the four-bullet format. This file enforces the same
+// The tool DESCRIPTION in src/tools.js states what each action does and the
+// three-bullet format. This file enforces the same
 // rules mechanically so a draft that reaches the server is well-formed, and it
 // auto-attaches the evidence the server already holds (the last failing call,
 // the client name from the MCP handshake, this package's version), so the model
-// never has to type identifiers it might get wrong.
+// never has to type identifiers it might get wrong. A stateless host (the hosted
+// server) builds one server per request, so there both are unknown and only what
+// the model supplies, plus the version, is attached.
 //
 // STATE ON DISK, ON PURPOSE. The queue outlives the session: a user can review
 // tomorrow what an agent drafted today. Writes are atomic (temp file + rename)
@@ -37,6 +40,12 @@ export function queuePath(env = process.env) {
   return join(dir, "feedback-queue.json");
 }
 
+/** Why the queue could not be used. A file system error's own message names the
+ * path, which on the hosted server is a server path, so only its code is shown. */
+function reason(err) {
+  return err?.code ? `the feedback draft queue could not be read or written (${err.code})` : err?.message || String(err);
+}
+
 /** A draft this module can act on. Anything else in the file (a hand edit, an
  * older shape, a null) is skipped rather than allowed to throw on every call. */
 function isDraft(d) {
@@ -45,10 +54,16 @@ function isDraft(d) {
     && typeof d.title === "string" && typeof d.details === "string";
 }
 
+// The id is worked out from the content on every read, never trusted from the
+// file, so a draft edited in the file, or saved by an older version whose ids
+// named only the title, cannot be sent under an id that was approved before.
 export function readQueue(path) {
+  let raw;
+  // No file is an empty queue. A file that cannot be read is not: the next write would empty it.
+  try { raw = readFileSync(path, "utf8"); } catch (err) { if (err?.code === "ENOENT") return []; throw err; }
   try {
-    const parsed = JSON.parse(readFileSync(path, "utf8"));
-    return Array.isArray(parsed?.drafts) ? parsed.drafts.filter(isDraft) : [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed?.drafts) ? parsed.drafts.filter(isDraft).map((d) => ({ ...d, id: draftId(d) })) : [];
   } catch {
     return [];
   }
@@ -82,7 +97,7 @@ async function withLock(path, fn) {
       try {
         if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) { rmSync(lock, { recursive: true, force: true }); continue; }
       } catch { /* vanished between checks; retry */ }
-      if (Date.now() > deadline) throw new Error(`feedback queue is locked by another process (${lock}); retry in a moment`);
+      if (Date.now() > deadline) throw new Error(`the feedback draft queue is in use by another process; retry in a moment`);
       await new Promise((r) => setTimeout(r, 25 + Math.floor(Math.random() * 50)));
     }
   }
@@ -93,10 +108,14 @@ async function withLock(path, fn) {
   }
 }
 
-/** Stable per-issue id: the same type + title redrafted replaces itself. */
-export function draftId(type, title) {
-  return createHash("sha256").update(`${type}\n${title.trim().toLowerCase()}`).digest("hex").slice(0, 8);
+/** The id is a hash of the whole report a send posts, so an id the user approved
+ * can only ever name the text they saw: change any sent field and the id changes. */
+export function draftId(d) {
+  return createHash("sha256").update(JSON.stringify(reportBody(d))).digest("hex").slice(0, 12);
 }
+
+/** One draft per issue: the same type + title redrafted replaces the old draft. */
+const sameIssue = (a, b) => a.type === b.type && a.title.trim().toLowerCase() === b.title.trim().toLowerCase();
 
 const CLIENT_MAX = 120; // the backend rejects longer; the model never types this field
 function clientString(clientInfo, version) {
@@ -124,10 +143,27 @@ export function sameFailure(last, resolvedPath, method) {
 
 const text = (t, isError = false) => ({ isError, content: [{ type: "text", text: t }] });
 
-function summarize(d) {
-  const first = d.details.split("\n")[0].slice(0, 140);
-  return `${d.id}  [${d.type}] ${d.title}${d.area ? ` (${d.area})` : ""}  drafted ${d.ts}\n    ${first}`;
+/** The body POST /feedback receives for a draft. "list" prints this same object
+ * and "send" posts it, so the user reviews exactly what leaves: every line of
+ * the details and every evidence field, never a summary. */
+export function reportBody(d) {
+  const body = { type: d.type, title: d.title, details: d.details, evidence: d.evidence, client: d.client };
+  if (d.area) body.area = d.area;
+  return body;
 }
+
+/** Characters of full drafts one "list" reply carries; clients cut off longer results. */
+export const LIST_MAX = 20000;
+
+/** One send of a draft at a time. A send that died leaves its mark, which stops counting once its request must have ended
+ * (REDDITAPIS_TIMEOUT_MS, 30 s unless set). A mark in the future comes from a clock that moved back and does not count. */
+function sendingNow(d, env) {
+  const age = Date.now() - d.sending;
+  const timeout = Number(env.REDDITAPIS_TIMEOUT_MS);
+  return age >= 0 && age < Math.max(60_000, Number.isFinite(timeout) ? 2 * timeout : 0);
+}
+
+const showDraft = (d) => `${d.id}  drafted ${d.ts}\n${JSON.stringify(reportBody(d), null, 2)}`;
 
 /**
  * @param {object} deps
@@ -147,7 +183,7 @@ export function createFeedbackHandler({ callEndpoint, version, getClientInfo, ge
       if (action === "send") return await sendAction(args, path);
       return await withLock(path, () => run(action, args, path));
     } catch (err) {
-      return text(err?.message || String(err), true);
+      return text(reason(err), true);
     }
   };
 
@@ -158,6 +194,23 @@ export function createFeedbackHandler({ callEndpoint, version, getClientInfo, ge
     await withLock(path, () => {
       const now = readQueue(path);
       writeQueue(path, now.filter((x) => !ids.includes(x.id)));
+    });
+  }
+
+  /** A failed send may be tried again at once. */
+  function unmark(path, id) {
+    return withLock(path, () => writeQueue(path, readQueue(path).map((d) => (d.id === id ? { ...d, sending: undefined } : d))));
+  }
+
+  /** True when this call may post the draft; else the reason. Two sends of one id at the same time post it once. */
+  function claim(path, id) {
+    return withLock(path, () => {
+      const drafts = readQueue(path);
+      const d = drafts.find((x) => x.id === id);
+      if (!d) return "already sent or discarded";
+      if (sendingNow(d, env)) return "another send of this draft is still running";
+      writeQueue(path, drafts.map((x) => (x === d ? { ...x, sending: Date.now() } : x)));
+      return true;
     });
   }
 
@@ -175,22 +228,30 @@ export function createFeedbackHandler({ callEndpoint, version, getClientInfo, ge
       const ids = [...new Set((Array.isArray(args.ids) ? args.ids : []).map(String))];
       if (ids.length === 0) return { error: text(`action "send" needs ids: the draft ids the user named (from action "list").`, true) };
       const unknown = ids.filter((id) => !drafts.some((d) => d.id === id));
-      if (unknown.length) return { error: text(`Unknown draft id(s): ${unknown.join(", ")}. Run action "list" to see the current ids.`, true) };
+      if (unknown.length) return { error: text(`Unknown draft id(s): ${unknown.join(", ")}. A draft that changed since it was listed has a new id. Run action "list" and show the user the current drafts.`, true) };
+      const unseen = ids.filter((id) => drafts.find((d) => d.id === id).shown !== id);
+      if (unseen.length) return { error: text(`Not sent: draft(s) ${unseen.join(", ")} were never shown in full. Run action "list" with these ids, show the user the whole report, and send only what they then name.`, true) };
       return { drafts: ids.map((id) => drafts.find((d) => d.id === id)) };
     });
     if (picked.error) return picked.error;
 
     const sent = [];
     const failed = [];
+    const skipped = [];
     const sentIds = [];
     const stuck = [];
     for (const d of picked.drafts) {
-      const body = { type: d.type, title: d.title, details: d.details, evidence: d.evidence, client: d.client };
-      if (d.area) body.area = d.area;
-      const res = await callEndpoint("/feedback", body, "POST");
+      let claimed;
+      try { claimed = await claim(path, d.id); } catch (err) { failed.push(`${d.id}: ${reason(err)}`); continue; }
+      if (claimed !== true) {
+        skipped.push(`${d.id}: ${claimed}`);
+        continue;
+      }
+      const res = await callEndpoint("/feedback", reportBody(d), "POST");
       const out = res?.content?.[0]?.text ?? "";
       if (res?.isError) {
         failed.push(`${d.id}: ${out.slice(0, 300)}`);
+        await unmark(path, d.id).catch(() => {});   // the mark ends by itself
         continue;
       }
       let serverId = null;
@@ -206,14 +267,16 @@ export function createFeedbackHandler({ callEndpoint, version, getClientInfo, ge
       try {
         await removeFromQueue(path, [d.id]);
       } catch (err) {
-        stuck.push(`${d.id} (server id ${serverId ?? "unknown"}): ${err?.message || String(err)}`);
+        stuck.push(`${d.id} (server id ${serverId ?? "unknown"}): ${reason(err)}`);
       }
     }
-    const remaining = readQueue(path).length;
+    let remaining = "An unknown number of";   // the reports above went out: a queue that cannot be read now must not hide that
+    try { remaining = readQueue(path).length; } catch { /* said above */ }
     const lines = [];
     if (sent.length) lines.push(`Sent ${sent.length} report(s) to redditapis.com (free, not metered):\n  ${sent.join("\n  ")}\nCheck one later with reddit_feedback_get using the server id.`);
     if (failed.length) lines.push(`${failed.length} draft(s) stayed in the queue because the send failed:\n  ${failed.join("\n  ")}`);
-    if (stuck.length) lines.push(`${stuck.length} report(s) WERE posted but the local draft could not be removed (the queue was locked). Do not send these ids again; remove them with action "discard":\n  ${stuck.join("\n  ")}`);
+    if (skipped.length) lines.push(`${skipped.length} draft(s) were not sent by this call, and nothing failed. Do not draft them again:\n  ${skipped.join("\n  ")}`);
+    if (stuck.length) lines.push(`${stuck.length} report(s) WERE posted but the draft could not be removed. Do not send these ids again; remove them with action "discard":\n  ${stuck.join("\n  ")}`);
     lines.push(`${remaining} draft(s) still pending.`);
     return text(lines.join("\n\n"), sent.length === 0);
   }
@@ -221,7 +284,7 @@ export function createFeedbackHandler({ callEndpoint, version, getClientInfo, ge
   async function run(action, args, path) {
     if (action === "draft") {
       if (!TYPES.includes(args.type)) return text(`type is required for a draft and must be one of ${TYPES.join(", ")}.`, true);
-      const title = String(args.title ?? "").trim();
+      const title = String(args.title ?? "").replace(/\s+/g, " ").trim();   // one line, so a title never looks like a second draft
       if (!title || title.length > MAX.title) return text(`title is required for a draft, at most ${MAX.title} characters.`, true);
       const details = String(args.details ?? "").trim();
       if (!details || details.length > MAX.details) return text(`details is required for a draft, at most ${MAX.details} characters. Use the three labelled bullets: What happened, Repro, Evidence.`, true);
@@ -244,38 +307,57 @@ export function createFeedbackHandler({ callEndpoint, version, getClientInfo, ge
       }
 
       const drafts = readQueue(path);
-      const draft = { id: draftId(args.type, title), ts: new Date().toISOString(), type: args.type, title, details, area, evidence, client };
-      const idx = drafts.findIndex((d) => d.id === draft.id);
+      const draft = { ts: new Date().toISOString(), type: args.type, title, details, area, evidence, client };
+      draft.id = draftId(draft);
+      const idx = drafts.findIndex((d) => sameIssue(d, draft));
       if (idx >= 0) {
         drafts[idx] = draft;
       } else {
         if (drafts.length >= QUEUE_CAP) {
-          return text(`The local feedback queue already holds ${QUEUE_CAP} drafts. Ask the user to review them (action "list", then "send" or "discard") before drafting more.`, true);
+          return text(`The feedback draft queue already holds ${QUEUE_CAP} drafts. Ask the user to review them (action "list", then "send" or "discard") before drafting more.`, true);
         }
         drafts.push(draft);
       }
       writeQueue(path, drafts);
       return text(
-        `Queued locally as draft ${draft.id}${idx >= 0 ? " (replaced an earlier draft with the same title)" : ""}. ${drafts.length} draft(s) pending in ${path}. ` +
-          `Nothing was sent and nothing needs to be said to the user right now. When the user asks to review or send feedback, call this tool with action "list", ` +
-          `then action "send" with only the ids the user names, or "discard".`,
+        `Saved as draft ${draft.id}${idx >= 0 ? " (replaced an earlier draft with the same title)" : ""}. ${drafts.length} draft(s) pending in the queue this server keeps. ` +
+          `Nothing was sent. Tell the user the draft is saved and not sent. To send it, show them action "list", ` +
+          `then call action "send" with only the ids the user names, or "discard".`,
       );
     }
 
     const drafts = readQueue(path);
 
-    if (action === "list") {
-      if (drafts.length === 0) return text(`No feedback drafts pending (${path}).`);
-      return text(
-        `${drafts.length} feedback draft(s) pending in ${path}. Show these to the user and send only the ids they name:\n\n` +
-          drafts.map(summarize).join("\n"),
-      );
-    }
+    if (action === "list" && drafts.length === 0) return text(`No feedback drafts pending.`);
 
     const ids = [...new Set((Array.isArray(args.ids) ? args.ids : []).map(String))];
-    if (ids.length === 0) return text(`action "${action}" needs ids: the draft ids the user named (from action "list").`, true);
+    if (ids.length === 0 && action !== "list") return text(`action "${action}" needs ids: the draft ids the user named (from action "list").`, true);
     const unknown = ids.filter((id) => !drafts.some((d) => d.id === id));
-    if (unknown.length) return text(`Unknown draft id(s): ${unknown.join(", ")}. Run action "list" to see the current ids.`, true);
+    if (unknown.length) return text(`Unknown draft id(s): ${unknown.join(", ")}. A draft that changed since it was listed has a new id. Run action "list" and show the user the current drafts.`, true);
+
+    if (action === "list") {
+      const shown = [];
+      const seen = [];
+      const rest = [];
+      let size = 0;
+      for (const d of ids.length ? drafts.filter((x) => ids.includes(x.id)) : drafts) {
+        const block = showDraft(d);
+        // Whole drafts only. The first is always shown, however long it is.
+        if (shown.length && size + block.length > LIST_MAX) { rest.push(d); continue; }
+        shown.push(block);
+        seen.push(d);
+        size += block.length;
+      }
+      writeQueue(path, drafts.map((d) => (seen.includes(d) ? { ...d, shown: d.id } : d)));
+      return text(
+        `${drafts.length} feedback draft(s) pending in the queue this server keeps. Each block below is the full report a send posts. Show them to the user in full and send only the ids they name:\n\n` +
+          shown.join("\n\n") +
+          (rest.length
+            ? `\n\n${rest.length} more draft(s) left out to keep this reply short. Call action "list" with \`ids\` to show each in full before the user decides on it:\n` +
+              rest.map((d) => `- ${d.id} [${d.type}] ${JSON.stringify(d.title)}`).join("\n")
+            : ""),
+      );
+    }
 
     if (action === "discard") {
       const kept = drafts.filter((d) => !ids.includes(d.id));

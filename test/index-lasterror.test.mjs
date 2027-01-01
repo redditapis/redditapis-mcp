@@ -40,7 +40,7 @@ const draft = (client, title) => client.callTool({ name: "reddit_feedback_send",
 const c = await boot(base);
 // 502 carries the hint, and the draft that follows names the tool and the request id.
 const r502 = await c.callTool({ name: "reddit_subreddit_about", arguments: { name: "webdev" } });
-check("502 body carries the feedback hint", /draft a report with reddit_feedback_send/.test(txt(r502)), txt(r502));
+check("502 body offers a report and drafts only after a yes", /offer in one short sentence to report it\. Draft with reddit_feedback_send only after the user says yes/.test(txt(r502)), txt(r502));
 await draft(c, "after 502");
 let ev = queue().find((d) => d.title === "after 502").evidence;
 check("draft after a 502 names the tool, endpoint, status and request id",

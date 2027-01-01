@@ -72,6 +72,12 @@ for (const { re, want, what } of claims) {
 }
 assert.ok(checked > 0, "found no tool-count claim in README.md; the count check would be vacuous");
 
+// 3b. the write section names every tool that writes, so a new write tool cannot ship undisclosed
+const section = readme.split("## What this server can change, and what costs money")[1]?.split("\n## ")[0];
+assert.ok(section, "README.md has the section on what the server can change");
+const undisclosed = TOOLS.filter((t) => t.write && !section.includes(`\`${t.name}\``)).map((t) => t.name);
+assert.deepEqual(undisclosed, [], `write tools missing from the README section: ${undisclosed.join(", ")}`);
+
 // 4. one version
 const versions = {
   "package.json": pkg.version,

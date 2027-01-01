@@ -93,7 +93,7 @@ export function buildWatchSummary(payload) {
   } else if (d && d.registered === false) {
     lines.push("The delivery target was not registered; matches go to every active webhook already on the account.");
   } else {
-    lines.push("No delivery target was given, so matches go to every active webhook already on the account.");
+    lines.push("No delivery target was given, so matches go to every active delivery target on the account.");
   }
 
   for (const n of payload?.notes || []) lines.push(n);

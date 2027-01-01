@@ -878,7 +878,7 @@ export const TOOLS = [
     write: true,
     filterSpecFields: ["subreddit", "exclude_subreddits", "kind", "q", "author", "exclude_terms", "domain", "include_any", "include_all", "search_in", "group", "min_score", "min_relevance", "nsfw"],
     description:
-      "Creates a Reddit monitor: watches one or more subreddits, or ALL of Reddit, for new posts (or comments, via `kind`) matching a filter, and delivers every match to the account's registered webhooks. With `subreddit` absent and `q` set, it is a sitewide keyword monitor covering every subreddit at once (posts only). By default matches go to EVERY active webhook on the account; `webhook_ids` routes this monitor's matches to specific webhooks. Every redditapis.com account holds a free entitlement of ONE all-of-Reddit post watch at a 60s cadence (up to 10,000 deliveries a day), so that monitor needs no subscription. Naming a `subreddit`, matching comments, a faster cadence and any additional watch require a paid plan. Needs at least one free monitor slot (the `slots` object in the monitor list). Forward-looking only, from the moment of creation or from `baseline_item_id` if given; posts that already existed are not backfilled. Returns the created monitor (with its `id`) on success, or `subscription_required` (402) if the account holds no recognised entitlement at all, `subreddit_scope_requires_paid_plan` (402) if a free account named a `subreddit`, `monitor_slots_exhausted` (402) if the plan's slot limit is reached, `sitewide_slots_exhausted` (402) if the plan's separate sitewide cap is reached, `distinct_subreddit_limit_reached` (402) if the account already watches as many DIFFERENT subreddits as the plan covers (the limit counts distinct subreddits across all the account's monitors, not monitors, and the same subreddit in two monitors counts once; `slots.distinct_subreddits_total` in the monitor list), `sitewide_comment_monitoring_not_available` (501) if a sitewide monitor asks for comments, `subreddit_reserved` (400) if `subreddit` names 'all', `subreddit_not_found` (400) if a named subreddit does not exist, or `webhook_not_found` (400) if a `webhook_ids` entry is not on this account.",
+      "Creates a Reddit monitor: watches one or more subreddits, or ALL of Reddit, for new posts (or comments, via `kind`) matching a filter, and delivers every match to the account's registered webhooks. With `subreddit` absent and `q` set, it is a sitewide keyword monitor covering every subreddit at once (posts only). By default matches go to EVERY active webhook on the account; `webhook_ids` routes this monitor's matches to specific webhooks. An account with no active delivery target gets the matches at its own email, at most once an hour, unless it turned those emails off. Every redditapis.com account holds a free entitlement of ONE all-of-Reddit post watch at a 60s cadence (up to 10,000 deliveries a day), so that monitor needs no subscription. Naming a `subreddit`, matching comments, a faster cadence and any additional watch require a paid plan. Needs at least one free monitor slot (the `slots` object in the monitor list). Forward-looking only, from the moment of creation or from `baseline_item_id` if given; posts that already existed are not backfilled. Returns the created monitor (with its `id`) on success, or `subscription_required` (402) if the account holds no recognised entitlement at all, `subreddit_scope_requires_paid_plan` (402) if a free account named a `subreddit`, `monitor_slots_exhausted` (402) if the plan's slot limit is reached, `sitewide_slots_exhausted` (402) if the plan's separate sitewide cap is reached, `distinct_subreddit_limit_reached` (402) if the account already watches as many DIFFERENT subreddits as the plan covers (the limit counts distinct subreddits across all the account's monitors, not monitors, and the same subreddit in two monitors counts once; `slots.distinct_subreddits_total` in the monitor list), `sitewide_comment_monitoring_not_available` (501) if a sitewide monitor asks for comments, `subreddit_reserved` (400) if `subreddit` names 'all', `subreddit_not_found` (400) if a named subreddit does not exist, or `webhook_not_found` (400) if a `webhook_ids` entry is not on this account.",
     shape: {
       ...MONITOR_SUBREDDIT,
       ...MONITOR_FILTER_FIELDS,
@@ -957,11 +957,11 @@ export const TOOLS = [
     method: "POST",
     write: true,
     description:
-      "Registers a delivery target for monitors to send matches to. Requires an active monitoring plan (a webhook with no plan could not receive anything). Returns the webhook with its signing `secret` SHOWN ONCE: the webhook list does not return it again. HTTPS only; the URL is re-validated (including a fresh DNS check) at every delivery, not just at creation.",
+      "Registers a delivery target for monitors to send matches to. Needs no paid plan: an account's free all-of-Reddit watch delivers to a webhook the same way a paid watch does. Returns the webhook with its signing `secret` SHOWN ONCE: the webhook list does not return it again. An email target has no secret. HTTPS only; the URL is re-validated (including a fresh DNS check) at every delivery, not just at creation.",
     shape: {
-      url: z.string().url().describe("HTTPS URL that receives matches. Accepted: a publicly reachable HTTPS URL with no embedded credentials and no loopback, private or link-local address."),
+      url: z.string().url().describe("HTTPS URL that receives matches, or for email the account's own address written as a mailto: URL. Accepted for HTTPS: a publicly reachable HTTPS URL with no embedded credentials and no loopback, private or link-local address."),
       kind: z.enum(["webhook", "slack", "discord", "email"]).optional().describe(
-        "Payload shape. Absent, the kind is inferred from the host for a hooks.slack.com or discord.com/api/webhooks URL, and the response reports the inference in `kind_inferred_from`. 'slack'/'discord' format as native incoming-webhook messages; 'webhook' sends the generic signed JSON envelope and is the fallback for an unrecognised host; 'email' is not yet a real delivery transport. 'webhook' with a Slack or Discord URL does NOT force the generic envelope (that combination cannot deliver: Slack answers 400 invalid_payload); the host wins and `kind_corrected_from` says so. A SPECIFIC kind for a different platform's host (e.g. 'discord' with a hooks.slack.com URL) is refused with `webhook_kind_mismatch` (400) rather than stored.",
+        "Payload shape. Absent, the kind is inferred from the host for a hooks.slack.com or discord.com/api/webhooks URL, and the response reports the inference in `kind_inferred_from`. 'slack'/'discord' format as native incoming-webhook messages; 'webhook' sends the generic signed JSON envelope and is the fallback for an unrecognised host; 'email' sends matches to the account's own email address and no other (400 email_target_not_account_email), one email target per account (409 email_target_exists), as a digest whose cadence can be changed afterwards. 'webhook' with a Slack or Discord URL does NOT force the generic envelope (that combination cannot deliver: Slack answers 400 invalid_payload); the host wins and `kind_corrected_from` says so. A SPECIFIC kind for a different platform's host (e.g. 'discord' with a hooks.slack.com URL) is refused with `webhook_kind_mismatch` (400) rather than stored.",
       ),
     },
   },
@@ -1029,10 +1029,10 @@ export const TOOLS = [
     local: "feedback",
     localArgs: ["action", "ids"],
     description:
-      "Reports a product problem or gap in redditapis.com to its team, through a local draft queue. action \"draft\" (the default) writes a report to a queue on this machine and sends nothing; it makes no network call. action \"list\" returns the pending drafts with their ids. action \"send\" posts the named draft ids to POST /feedback (free, not metered) and returns a server id per report. action \"discard\" drops the named drafts. The queue holds at most 10 drafts; a draft past that is refused. A draft takes `type`, a one-line `title` (at most 120 characters), `details` (at most 8000 characters) and optional `area` and `evidence`; evidence keys left out (tool, endpoint, HTTP status, request id) are filled from the last failing call in this session, and the MCP version and client name are attached to every report.",
+      "Reports a product problem or gap in redditapis.com to its team, in two steps, each taken after the person using the server agrees: a draft, then a send. action \"draft\" (the default) saves a report to the draft queue this server keeps (a file on the same machine for a local install, server-side for the hosted server) and sends nothing to the team. action \"list\" returns each pending draft with its id and the full report a send posts; past about 20,000 characters the remaining drafts come back as ids and titles, and `ids` returns those in full. action \"send\" posts the named drafts to POST /feedback (free, not metered) and returns a server id per report. action \"discard\" drops the named drafts. The queue holds at most 10 drafts; a draft past that is refused. A draft takes `type`, a one-line `title` (at most 120 characters), `details` (at most 8000 characters) and optional `area` and `evidence`; the MCP version is attached to every report. On a local install, evidence keys left out (tool, endpoint, HTTP status, request id) are filled from the last failing call in this session, and the client name is attached. The hosted server remembers nothing between requests, so a report there carries only the keys supplied in `evidence` and names the client as unknown-client.",
     shape: {
       action: z.enum(["draft", "list", "send", "discard"]).optional().describe(
-        "\"draft\" (default) queues a new report locally and sends nothing. \"list\" returns the pending drafts with their ids. \"send\" posts the drafts named in `ids` to redditapis.com. \"discard\" drops the drafts named in `ids`.",
+        "\"draft\" (default) saves a new report to the draft queue and sends nothing to the team. \"list\" returns each pending draft with its id and the full report a send posts. \"send\" posts the drafts named in `ids` to redditapis.com. \"discard\" drops the drafts named in `ids`.",
       ),
       type: z.enum(["bug", "idea", "missing_capability"]).optional().describe(
         "Required for a draft. \"bug\": a tool or endpoint misbehaved. \"idea\": a change that would have made the task easier. \"missing_capability\": a needed capability that no tool provides.",
@@ -1041,16 +1041,16 @@ export const TOOLS = [
         "Required for a draft. One line, at most 120 characters, naming the tool or endpoint and the defect, e.g. \"GET /api/reddit/comments returns 502 when the post is deleted\".",
       ),
       details: z.string().max(8000).optional().describe(
-        "Required for a draft. At most 8000 characters: three labelled bullets, What happened, Repro, Evidence, optionally preceded by a one-line summary of the goal. No quotes of the conversation.",
+        "Required for a draft. At most 8000 characters: three labelled bullets, What happened, Repro, Evidence. No quotes of the conversation.",
       ),
       area: z.string().max(80).optional().describe(
         "Optional. The endpoint or feature the report is about, e.g. \"posts/comments\" or \"monitoring\". At most 80 characters.",
       ),
       evidence: z.record(z.string(), z.unknown()).optional().describe(
-        "Optional identifiers, {tool, endpoint, status, request_id}, at most 4096 bytes serialized. Keys left out are filled from the last failing call in this session; mcp_version and client are attached to every report.",
+        "Optional identifiers, {tool, endpoint, status, request_id}, at most 4096 bytes serialized. On a local install, keys left out are filled from the last failing call in this session; on the hosted server nothing is filled in. mcp_version and client are attached to every report (client reads unknown-client on the hosted server).",
       ),
       ids: z.array(z.string()).optional().describe(
-        "For action \"send\" or \"discard\": the draft ids to act on, as returned by action \"list\".",
+        "For action \"send\" or \"discard\": the draft ids to act on, as returned by action \"list\". For action \"list\", optional: only these drafts are returned. An id changes when any part of its draft changes, so an old id is refused.",
       ),
     },
   },
@@ -1058,7 +1058,7 @@ export const TOOLS = [
     name: "reddit_feedback_list",
     path: "/feedback",
     description:
-      "Lists the feedback reports this account has sent, newest first, with each one's current status. The server id is returned only once, when a report is sent, so this listing is how a report whose id was not kept is found again; it also shows whether a report landed and whether the team has acted on it. Optional filters by status or type; paging uses the cursor from a previous response. Free per call, not metered. Returns {feedback: [...], count, limit, next_cursor}; pages continue while next_cursor is non-null, and an account that has filed nothing gets an empty list and a 200, not an error. It lists SENT reports on the server, which differ from the unsent local drafts on this machine.",
+      "Lists the feedback reports this account has sent, newest first, with each one's current status. The server id is returned only once, when a report is sent, so this listing is how a report whose id was not kept is found again; it also shows whether a report landed and whether the team has acted on it. Optional filters by status or type; paging uses the cursor from a previous response. Free per call, not metered. Returns {feedback: [...], count, limit, next_cursor}; pages continue while next_cursor is non-null, and an account that has filed nothing gets an empty list and a 200, not an error. It lists SENT reports only; drafts not sent yet stay in the draft queue and are not listed here.",
     shape: {
       status: z.enum(["new", "triaged", "shipped", "declined"]).optional().describe(
         "Optional. Restricts the list to reports in this state; absent, every state.",
@@ -1381,7 +1381,7 @@ export const TOOLS = [
         "The watch, in plain words, e.g. 'watch r/SaaS and r/startups for \"pricing page\" except giveaways' or 'every comment mentioning \"cold email\" with at least 5 upvotes'. Subreddits are written as r/Name, keyword terms are quoted, 'comments' or 'posts and comments' sets the match kind. Required.",
       ),
       deliver_to: z.string().url().optional().describe(
-        "Optional HTTPS URL that receives matches. A hooks.slack.com or discord.com/api/webhooks URL has its payload shape inferred from the host; any other HTTPS URL receives the generic signed JSON envelope. Absent, matches go to every active webhook already on the account.",
+        "Optional HTTPS URL that receives matches. A hooks.slack.com or discord.com/api/webhooks URL has its payload shape inferred from the host; any other HTTPS URL receives the generic signed JSON envelope. Absent, matches go to every active webhook already on the account or, with none, to the account's own email at most once an hour.",
       ),
       cadence_s: z.number().int().positive().optional().describe(
         "Optional poll interval in seconds. A value below the plan tier's floor is clamped up to that floor. Absent, the tier default applies.",
@@ -1404,7 +1404,7 @@ export const TOOLS = [
     local: "explain",
     localArgs: ["tool", "limit"],
     description:
-      "Returns the provenance of the rows this server has already fetched in this session: per completed call, the tool that made it, the endpoint it reached, the timestamp the response arrived, how many seconds old that copy now is, the upstream request id and the response size. Provenance is recorded per call, so every row in one response shares it. The redditapis.com read path holds no response cache for customer reads, so each call is served live at the moment it runs and the age reported here is the age of this session's copy of the rows rather than the age of a stored row; `response_cache` says so in the result. The ledger holds the 20 most recent completed calls, lives in memory, starts empty, is scoped to this server and carries no other caller's calls. How long each category of data is kept is published at https://www.redditapis.com/privacy-and-data-handling.",
+      "Returns the provenance of the rows this server has already fetched in this session: per completed call, the tool that made it, the endpoint it reached, the timestamp the response arrived, how many seconds old that copy now is, the upstream request id and the response size. Provenance is recorded per call, so every row in one response shares it. The redditapis.com read path holds no response cache for customer reads, so each call is served live at the moment it runs and the age reported here is the age of this session's copy of the rows rather than the age of a stored row; `response_cache` says so in the result. The ledger holds the 20 most recent completed calls, lives in memory, starts empty, is scoped to this server and carries no other caller's calls. The hosted server keeps no ledger between requests, so the result there is empty; a local install keeps it while it runs. How long each category of data is kept is published at https://www.redditapis.com/privacy-and-data-handling.",
     shape: {
       tool: z.string().min(1).max(80).optional().describe(
         "Optional tool name that restricts the result to calls made by that tool. Absent, the most recent calls by any tool are returned.",
@@ -1421,7 +1421,7 @@ export const TOOLS = [
       "Returns the status of a feedback report this account sent earlier, by its server id: status new, triaged, shipped or declined, the team's response text if any, and updated_at, which moves only when the team acts on it. Free per call. 404 if the id is not on this account.",
     shape: {
       id: z.string().min(1).describe(
-        "The server id of a sent report (a UUID), as returned when the report was sent. Not a local draft id.",
+        "The server id of a sent report (a UUID), as returned when the report was sent. Not a draft id.",
       ),
     },
   },

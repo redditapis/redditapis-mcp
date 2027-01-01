@@ -681,6 +681,9 @@ export function createSetWatchHandler({ callEndpoint }) {
     }
     const monitor = parseResult(addRes);
     const monitorId = monitor?.monitor?.id || monitor?.id || null;
+    // What the API says about this monitor, in its own words: that matches will
+    // go to the account's email, or that the filter will probably never match.
+    for (const n of [monitor?.notices, monitor?.warnings].flat()) if (typeof n?.message === "string") notes.push(n.message);
 
     // 4. Delivery target, when one was given.
     let delivery = null;

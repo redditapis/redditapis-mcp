@@ -394,6 +394,23 @@ await acheck("a failed webhook leaves the monitor standing, and says where match
   assert.match(r.content[0].text, /every active webhook already on the account/);
 });
 
+await acheck("what the API says about the new monitor reaches the user: matches go to their email, the filter may never match", async () => {
+  const api = fakeApi();
+  const said = { notices: [{ code: "default_email_destination", message: "matches will be emailed to you" }], warnings: [{ code: "w", message: "this filter will probably never match" }] };
+  const h = createSetWatchHandler({
+    callEndpoint: async (path, ...rest) => {
+      const res = await api.callEndpoint(path, ...rest);
+      return path === "/api/reddit/monitor/add" ? { content: [{ type: "text", text: JSON.stringify({ ...JSON.parse(res.content[0].text), ...said }) }] } : res;
+    },
+  });
+  const r = await h({ watch: 'r/SaaS for "x"' });
+  for (const m of ["matches will be emailed to you", "this filter will probably never match"]) {
+    assert.ok(r.structuredContent.notes.includes(m), m);
+    assert.ok(r.content[0].text.split("\n\n{")[0].includes(m), m);
+  }
+  assert.match(r.content[0].text, /every active delivery target on the account/);
+});
+
 await acheck("a webhook response is read whether the body wraps it or not", async () => {
   // MEASURED 2026-10-02: monitor/add returns {"monitor": {...}} (confirmed live
   // on a growth account, with the control pair in the feedback report of the

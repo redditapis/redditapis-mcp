@@ -131,6 +131,10 @@ function paywallResult(kind, detail = "", overrides = {}) {
 
 export function hintFor(status, path, error) {
   if (status === 401) return " (invalid or missing API key, verify REDDITAPIS_KEY at https://www.redditapis.com)";
+  // A monitoring plan answer, not a credits one: topping up does not fix it.
+  if (status === 402 && error === "subscription_required") return " (the API recognises no monitoring entitlement on this account; this is about the monitoring plan, not credits. Plans: https://www.redditapis.com/pricing)";
+  // Every other 402 code is a monitoring plan limit: a slot, a subreddit, a keyword or a kind of watch the plan does not include.
+  if (status === 402 && error && error !== "Insufficient credits") return " (a limit of the monitoring plan, not credits: adding credits does not change it. Plans: https://www.redditapis.com/pricing)";
   if (status === 402) return " (insufficient credits, top up at https://www.redditapis.com)";
   if (status === 403) return " (access forbidden. The subreddit/user may be private, banned, or quarantined)";
   if (status === 404) {
@@ -193,7 +197,7 @@ export function buildInstructions({ inlineCredentials = true, readRateUsd = null
 const INSTRUCTIONS_LEAD = "redditapis.com MCP server. ";
 
 const INSTRUCTIONS_HEAD =
-  "reddit_account_me shows the balance free before a big batch; on a 402, give the user the error's top-up URL. " +
+  "reddit_account_me shows the balance free before a big batch; on a 402, give the user the URL the error names. " +
   "reddit_search: sort='relevance' with a large `limit` for best matches; sort_type='score' re-orders that page; a quoted phrase or `subreddit` narrows it. " +
   "reddit_deep_comment_search returns matching comments; reddit_search_comments only their posts. " +
   "reddit_search_communities searches subreddits; reddit_subreddits_popular/new/default browse them. ";
@@ -203,10 +207,10 @@ const INSTRUCTIONS_TAIL =
   "In monitor health read stream_liveness, then coverage_24h; unknown, partial or null is unanswered, not healthy. " +
   "reddit_monitor_deliveries shows where a monitor's matches went. " +
   "A monitor update replaces the whole filter, so resupply subreddit and kind. On a failed webhook test, relay its `hint`. " +
-  "Feedback: never send a draft unless the user names it after reviewing action \"list\"; drafting is local and silent. " +
-  "Draft with reddit_feedback_send (action \"draft\") when a call fails other than 401/402/429 and the user works around it, " +
-  "no tool covers the ask, a documented field is empty or wrong, or the user is frustrated: one per issue, not announced mid-task, " +
-  "three bullets (What happened, Repro, Evidence), optionally after a one-line goal summary in your words, never a quote; identifiers only, never payloads, secrets or personal names. " +
+  "Feedback: never send a draft unless the user names it after reviewing action \"list\". " +
+  "When a call fails other than 401/402/429 and the user works around it, no tool covers the ask, or a documented field is empty or wrong, offer a report in one short sentence. " +
+  "Draft with reddit_feedback_send (action \"draft\") only after the user says yes: one per issue, " +
+  "three bullets (What happened, Repro, Evidence), never a quote; identifiers only, never payloads, secrets or personal names. " +
   "Before drafting a report that a parameter is IGNORED or a field is EMPTY, re-run the call with a distinctive value that could only match if the parameter was honoured, and with the phrase quoted; " +
   "if either comes back on topic the issue is ranking or matching, so title it that way and say what the control showed.";
 
@@ -412,7 +416,7 @@ export function createServer({
         const feedbackHint =
           res.status === 401 || res.status === 402 || res.status === 404 || res.status === 409 || res.status === 429
             ? ""
-            : " If this blocked the user's task and looks like a defect or a missing capability, draft a report with reddit_feedback_send (queued locally until the user reviews it).";
+            : " If this blocked the user's task and looks like a defect or a missing capability, offer in one short sentence to report it. Draft with reddit_feedback_send only after the user says yes.";
         const pw = classifyPaywall(res.status, body);
         if (pw) {
           return paywallResult(pw.kind, `HTTP ${res.status}: ${body.slice(0, 1200)}`, pw.topUpUrl ? { action_url: pw.topUpUrl } : {});

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.23.1 (2027-01-01)
+
+- Feedback asks first. The server instructions used to let the model draft a report without saying so; it now offers one in a short sentence and drafts only after the user says yes. Sending still needs the user to name the draft. A user's frustration is no longer a reason to draft, and a draft no longer takes a summary of the user's goal.
+- `reddit_feedback_send`: the description says where drafts are kept (on the same machine for a local install, server-side for the hosted server), and no reply calls a hosted draft local. The reply to a draft asks the model to say it was saved and not sent.
+- `reddit_feedback_send` `action: "list"` shows each draft in full, exactly as a send posts it: every line of the details and every evidence field. It used to show only the first line.
+- `action: "list"` takes `ids` to show only those drafts. A reply past about 20,000 characters carries whole drafts, then the ids and titles of the rest; no draft is cut.
+- A feedback draft's id is now made from everything a send posts, so a draft rewritten after the user reviewed it has a new id and the old id is refused. Drafts saved by an older version get a new id.
+- The message on a failed call offers a report and waits for a yes, like the server instructions. It used to tell the model to draft one.
+- `reddit_monitor_webhook_create` no longer says it needs a monitoring plan: every account has one free all-of-Reddit post watch, and it delivers to a webhook. Its `kind` text no longer says email does not work: an email target goes to the account's own address and has no signing secret.
+- The README and tool text say what a report carries on each version: a local install fills in the last failing call and the client name, the hosted server remembers nothing between requests. `reddit_explain` says the same about its list.
+- No feedback reply or error names a file path; on the hosted server that was a server path.
+- A 402 about the monitoring plan (slots, subreddits, keywords, entitlement) now says so and links the plans. It used to say "insufficient credits", and credits do not change a plan limit.
+- `reddit_feedback_send` refuses to send a draft that `action: "list"` has not shown in full, and two sends of the same draft at the same time post it once. A title is kept to one line.
+- Every tool that writes now carries `destructiveHint: true`, so a client can ask first. New in this version: `reddit_comment`, `reddit_submit`, `reddit_dm`, `reddit_vote`, `reddit_scheduled_create`, `reddit_login`, `reddit_set_watch`, `reddit_monitor_add`, and `reddit_monitor_webhook_create`, `_update`, `_test` and `_redrive`. The one exception is `reddit_session_check`, which removes nothing you own.
+- README: a section naming every tool that writes and what costs money, wording that the client can ask (not that it always does) before a write, and an FAQ answer that says what the local package and the hosted server each keep.
+- Security updates: the minimum `@modelcontextprotocol/sdk` is now 1.32.0 (was 1.29.0) and the minimum `zod` is 4.6.6. zod 3 is no longer accepted, because no zod 3 release has the fix. The lockfile moves the other packages with known advisories to patched versions. A tool call sent without arguments is now accepted where a tool needs none.
+
 ## 0.23.0 (2026-12-25)
 
 One tool takes a second input and two descriptions are corrected (76 tools).

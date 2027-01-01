@@ -77,7 +77,7 @@ const byName = Object.fromEntries(tools.map((t) => [t.name, t]));
     reddit_search: { title: "Search Posts", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     reddit_subreddit_posts: { title: "List Subreddit Posts", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     reddit_account_me: { title: "Get Account Balance", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    reddit_monitor_add: { title: "Create Monitor", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    reddit_monitor_add: { title: "Create Monitor", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
     reddit_monitor_remove: { title: "Delete Monitor", readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     reddit_monitor_webhook_delete: { title: "Delete Webhook", readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   };
@@ -87,7 +87,17 @@ const byName = Object.fromEntries(tools.map((t) => [t.name, t]));
     assert.equal(t.title, want.title, `${name}: title`);
     for (const h of HINTS) assert.equal(t.annotations[h], want[h], `${name}: ${h}`);
   }
-  ok("spot checks: 3 reads (2 Reddit, 1 own account) and 3 writes (1 additive, 2 destructive) carry the expected hints");
+  ok("spot checks: 3 reads (2 Reddit, 1 own account) and 3 writes carry the expected hints");
+}
+
+// 4b. the directory checklist: names of 64 characters or fewer, and every tool
+// has readOnlyHint true or destructiveHint true. The one exception removes
+// nothing the user owns (its reason is on its row in src/annotations.js).
+{
+  for (const t of tools) assert.ok(t.name.length <= 64, `${t.name}: name is over 64 characters`);
+  const neither = tools.filter((t) => !t.annotations.readOnlyHint && !t.annotations.destructiveHint).map((t) => t.name);
+  assert.deepEqual(neither, ["reddit_session_check"], `tools with neither hint true: ${neither.join(", ")}`);
+  ok("tool names fit 64 characters; every tool but reddit_session_check is marked read-only or destructive");
 }
 
 // 5. red tests: the audit must catch each planted defect class
