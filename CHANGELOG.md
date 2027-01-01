@@ -15,6 +15,7 @@
 - The README now says the same everywhere.
 - Every tool that writes now carries `destructiveHint: true`, so a client can ask first. New in this version: `reddit_comment`, `reddit_submit`, `reddit_dm`, `reddit_vote`, `reddit_scheduled_create`, `reddit_login`, `reddit_set_watch`, `reddit_monitor_add`, and `reddit_monitor_webhook_create`, `_update`, `_test` and `_redrive`. The one exception is `reddit_session_check`, which removes nothing you own.
 - README: a section naming every tool that writes and what costs money, wording that the client can ask (not that it always does) before a write, and an FAQ answer that says what the local package and the hosted server each keep.
+- Security updates: the minimum `@modelcontextprotocol/sdk` is now 1.32.0 (was 1.29.0) and the minimum `zod` is 4.6.6. zod 3 is no longer accepted, because no zod 3 release has the fix. The lockfile moves the other packages with known advisories to patched versions. A tool call sent without arguments is now accepted where a tool needs none.
 
 ## 0.23.0 (2026-12-25)
 
