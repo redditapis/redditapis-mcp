@@ -413,7 +413,7 @@ npm start       # run the stdio server (needs REDDITAPIS_KEY)
 
 **Which clients are supported?** Claude Desktop, Claude Code, Cursor, Windsurf, and VS Code (Copilot agent mode), or any Model Context Protocol client.
 
-**Does it store my key or data?** No. The server holds no state and forwards your API key on each call.
+**Does it store my key or data?** The local package reads your API key from your client's config, sends it with each call and never saves it. The only file it writes is the feedback draft queue on your machine (`~/.redditapis/feedback-queue.json`). While it runs, it also remembers which recent calls it made, for `reddit_explain`. The hosted server keeps your feedback drafts on our side, separate for each caller, and a draft leaves the queue when you send or discard it. With either one, your redditapis.com account stores what you ask it to: a connected Reddit session (encrypted), monitors, webhooks, scheduled posts and the feedback you send. The [privacy policy](https://www.redditapis.com/privacy-and-data-handling) covers the rest, including usage logs.
 
 ## License
 

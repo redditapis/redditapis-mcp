@@ -12,10 +12,12 @@
 //   - A read of this account's own state (balance, payments, monitors,
 //     webhooks, delivery history, feedback status, the local provenance
 //     ledger): readOnlyHint true, openWorldHint false.
-//   - A write: readOnlyHint false. destructiveHint true when it deletes,
-//     discards or overwrites (a monitor update REPLACES the whole filter;
-//     feedback_send's "discard" action drops drafts), false for an additive
-//     write. idempotentHint true only when repeating the same call has no
+//   - A write: readOnlyHint false, destructiveHint true, so a client can ask
+//     first. This covers writes that only add (a comment, a post, a DM, a new
+//     monitor) as well as those that delete or overwrite: the connector
+//     directory reads the hint as "modifies or deletes data", and a public post
+//     or a sent message cannot be taken back from here. The one exception is
+//     reddit_session_check, with its reason on its row. idempotentHint true only when repeating the same call has no
 //     further effect (an update to fixed values, a delete of one id).
 //     openWorldHint true when the call itself reaches an endpoint outside this
 //     service (a webhook test delivery, a watch that test-fires its target).
@@ -86,34 +88,34 @@ export const TOOL_ANNOTATIONS = {
   reddit_explain: { title: "Explain Fetched Rows", ...READ_OWN },
 
   // Writes.
-  reddit_monitor_add: { title: "Create Monitor", readOnly: false, destructive: false, idempotent: false, openWorld: false },
+  reddit_monitor_add: { title: "Create Monitor", readOnly: false, destructive: true, idempotent: false, openWorld: false },
   reddit_monitor_update: { title: "Update Monitor", readOnly: false, destructive: true, idempotent: true, openWorld: false },
   reddit_monitor_remove: { title: "Delete Monitor", readOnly: false, destructive: true, idempotent: true, openWorld: false },
-  reddit_monitor_webhook_create: { title: "Create Webhook", readOnly: false, destructive: false, idempotent: false, openWorld: false },
-  reddit_monitor_webhook_test: { title: "Send Webhook Test", readOnly: false, destructive: false, idempotent: false, openWorld: true },
-  reddit_monitor_webhook_redrive: { title: "Redrive Dead Webhook Deliveries", readOnly: false, destructive: false, idempotent: false, openWorld: true },
+  reddit_monitor_webhook_create: { title: "Create Webhook", readOnly: false, destructive: true, idempotent: false, openWorld: false },
+  reddit_monitor_webhook_test: { title: "Send Webhook Test", readOnly: false, destructive: true, idempotent: false, openWorld: true },
+  reddit_monitor_webhook_redrive: { title: "Redrive Dead Webhook Deliveries", readOnly: false, destructive: true, idempotent: false, openWorld: true },
   // Overwrites the delivery mode or paused state of an email target: destructive, idempotent, this service only.
   reddit_monitor_webhook_update: { title: "Update Email Target", readOnly: false, destructive: true, idempotent: true, openWorld: false },
   reddit_monitor_webhook_delete: { title: "Delete Webhook", readOnly: false, destructive: true, idempotent: true, openWorld: false },
   reddit_feedback_send: { title: "Send Feedback Report", readOnly: false, destructive: true, idempotent: false, openWorld: false },
-  reddit_set_watch: { title: "Create Watch", readOnly: false, destructive: false, idempotent: false, openWorld: true },
+  reddit_set_watch: { title: "Create Watch", readOnly: false, destructive: true, idempotent: false, openWorld: true },
 
   // Writes AS the customer's own Reddit account through the stored session (#16). openWorld:
   // each reaches Reddit itself. comment, submit and dm add content and are not idempotent;
-  // vote sets a state (idempotent) and replaces the vote that was there (destructive); connect overwrites and disconnect deletes the stored
-  // credential, so both are destructive.
+  // vote sets a state (idempotent). All are destructive: each acts in public or on another person,
+  // or replaces or deletes the stored credential.
   reddit_connect: { title: "Connect Reddit Account", readOnly: false, destructive: true, idempotent: true, openWorld: true },
   reddit_session_status: { title: "Reddit Connection Status", ...READ_OWN },
   // Asks Reddit (openWorld). Not read-only: a confirmed signed-out answer marks the stored session dead.
   // Idempotent (a second call finds the same state) and not destructive (nothing the user owns is removed).
   reddit_session_check: { title: "Reddit Session Validity", readOnly: false, destructive: false, idempotent: true, openWorld: true },
-  // A real login at Reddit: not idempotent (each call is a new login), not destructive.
-  reddit_login: { title: "Reddit Account Login", readOnly: false, destructive: false, idempotent: false, openWorld: true },
+  // A real login at Reddit: not idempotent (each call is a new login). Destructive: it can send the account a login alert.
+  reddit_login: { title: "Reddit Account Login", readOnly: false, destructive: true, idempotent: false, openWorld: true },
   reddit_disconnect: { title: "Disconnect Reddit Account", readOnly: false, destructive: true, idempotent: true, openWorld: false },
-  reddit_comment: { title: "Post Comment", readOnly: false, destructive: false, idempotent: false, openWorld: true },
-  reddit_submit: { title: "Submit Post", readOnly: false, destructive: false, idempotent: false, openWorld: true },
+  reddit_comment: { title: "Post Comment", readOnly: false, destructive: true, idempotent: false, openWorld: true },
+  reddit_submit: { title: "Submit Post", readOnly: false, destructive: true, idempotent: false, openWorld: true },
   reddit_vote: { title: "Vote", readOnly: false, destructive: true, idempotent: true, openWorld: true },
-  reddit_dm: { title: "Send Direct Message", readOnly: false, destructive: false, idempotent: false, openWorld: true },
+  reddit_dm: { title: "Send Direct Message", readOnly: false, destructive: true, idempotent: false, openWorld: true },
   // Profile writes replace the current value (destructive: Reddit keeps no history). Setting the same text twice
   // changes nothing more (idempotent); each avatar call is a new upload (not idempotent).
   reddit_profile_description: { title: "Profile Description Update", readOnly: false, destructive: true, idempotent: true, openWorld: true },
@@ -124,7 +126,7 @@ export const TOOL_ANNOTATIONS = {
   // but its effect is a post or comment on Reddit at run_at, so a client weighs it like submit.
   // cancel discards a pending action (destructive), repeating it changes nothing (idempotent),
   // and it reaches only this service. list reads this account's own state.
-  reddit_scheduled_create: { title: "Schedule Reddit Action", readOnly: false, destructive: false, idempotent: false, openWorld: true },
+  reddit_scheduled_create: { title: "Schedule Reddit Action", readOnly: false, destructive: true, idempotent: false, openWorld: true },
   reddit_scheduled_list: { title: "List Scheduled Actions", ...READ_OWN },
   reddit_scheduled_cancel: { title: "Cancel Scheduled Action", readOnly: false, destructive: true, idempotent: true, openWorld: false },
 };
