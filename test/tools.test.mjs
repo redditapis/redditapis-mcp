@@ -226,6 +226,16 @@ check("only the 6 named monitor/webhook tools and reddit_feedback_send are write
   for (const n of WRITE_TOOL_NAMES) assert.ok(names.has(n), `expected write tool ${n} not found in catalog`);
 });
 
+// The API takes an email target as a mailto: URL to the account's own address, and the update tool manages it.
+check("webhook create describes email as a working target, in a form its schema accepts", () => {
+  const { shape } = TOOLS.find((t) => t.name === "reddit_monitor_webhook_create");
+  assert.doesNotMatch(shape.kind.description, /not yet/);
+  assert.match(shape.kind.description, /'email' sends matches to the account's own email address/);
+  assert.match(shape.url.description, /mailto: URL/);
+  assert.ok(shape.url.safeParse("mailto:me@example.com").success);
+  assert.ok(shape.kind.safeParse("email").success);
+});
+
 check("only remove/delete tools are destructive", () => {
   for (const t of TOOLS) {
     assert.equal(Boolean(t.destructive), DESTRUCTIVE_TOOL_NAMES.has(t.name), `${t.name}: destructive flag mismatch`);

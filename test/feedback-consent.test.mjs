@@ -9,12 +9,13 @@
 // tools, schemas, instructions, playbooks, error results for every status class,
 // a transport failure, and every feedback reply.
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createServer, hintFor, paywallFor } from "../src/server.js";
+import { TOOLS } from "../src/tools.js";
 
 let n = 0;
 const ok = (m) => { n += 1; console.log(`  [ok  ] ${m}`); };
@@ -156,4 +157,70 @@ try {
   await client.close();
   rmSync(dir, { recursive: true, force: true });
 }
+// 5. The hosted server builds one server per request and never sees the client's
+// handshake on a tool call. What a report carries there, what it carries on a
+// local install, what the text says about each, and no reply naming a path.
+{
+  const base = mkdtempSync(join(tmpdir(), "redditapis-hosted-"));
+  const open = async (env, handshake) => {
+    const { server: s } = createServer({
+      apiKey: "k", baseUrl: "https://api.test", retryDelaysMs: [], feedbackEnv: env,
+      fetchImpl: async () => new Response('{"error":"boom"}', { status: 500 }),
+    });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await s.connect(a);
+    if (handshake) {
+      const c = new Client({ name: "probe", version: "1.2.3" });
+      await c.connect(b);
+      return async (name, args) => (await c.callTool({ name, arguments: args })).content[0].text;
+    }
+    await b.start();
+    return (name, args) => new Promise((resolve) => {
+      b.onmessage = (m) => resolve(m.result.content[0].text);
+      b.send({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
+    });
+  };
+  const draft = { type: "bug", title: "t", details: "d" };
+  const replies = [];
+  const evidenceOf = (s) => JSON.parse(s.slice(s.indexOf("\n{\n") + 1)).evidence;
+
+  const hostedEnv = { REDDITAPIS_FEEDBACK_DIR: join(base, "hosted") };
+  const hosted = async (name, args) => { const r = await (await open(hostedEnv, false))(name, args); replies.push(r); return r; };
+  await hosted("reddit_search", { q: "x" });
+  await hosted("reddit_feedback_send", draft);
+  const h = evidenceOf(await hosted("reddit_feedback_send", { action: "list" }));
+  assert.deepEqual(Object.keys(h).sort(), ["client", "mcp_version"]);
+  assert.match(h.client, /^unknown-client via /);
+
+  const local = await open({ REDDITAPIS_FEEDBACK_DIR: join(base, "local") }, true);
+  await local("reddit_search", { q: "x" });
+  replies.push(await local("reddit_feedback_send", draft));
+  const shown = await local("reddit_feedback_send", { action: "list" });
+  replies.push(shown);
+  const l = evidenceOf(shown);
+  assert.equal(l.tool, "reddit_search");
+  assert.equal(l.status, 500);
+  assert.match(l.client, /^probe\/1\.2\.3 via /);
+
+  // A queue folder that cannot be made: the reply gives the reason, not the path.
+  writeFileSync(join(base, "file"), "");
+  const broken = await open({ REDDITAPIS_FEEDBACK_DIR: join(base, "file", "x") }, false);
+  for (const args of [draft, { action: "list" }, { action: "send", ids: ["a"] }, { action: "discard", ids: ["a"] }]) {
+    const r = await broken("reddit_feedback_send", args);
+    assert.match(r, /could not be read or written \(E[A-Z]+\)/);
+    replies.push(r);
+  }
+  replies.push(await hosted("reddit_feedback_send", { action: "discard", ids: ["deadbeef"] }));
+  for (const r of replies) assert.ok(!r.includes(base) && !/feedback-queue/.test(r), `names a file path: ${r}`);
+
+  const tool = TOOLS.find((t) => t.name === "reddit_feedback_send");
+  const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+  for (const s of [tool.description, tool.shape.evidence.description, readme]) {
+    assert.match(s, /local install/i);
+    assert.match(s, /unknown-client/);
+  }
+  rmSync(base, { recursive: true, force: true });
+  ok(`a hosted report carries only what the agent gives, a local one the failing call too, and ${replies.length} replies name no path`);
+}
+
 console.log(`feedback-consent: ${n} passed`);

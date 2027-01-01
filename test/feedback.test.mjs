@@ -8,7 +8,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createFeedbackHandler, queuePath, draftId, QUEUE_CAP, sameFailure } from "../src/feedback.js";
+import { createFeedbackHandler, queuePath, readQueue, reportBody, draftId, LIST_MAX, QUEUE_CAP, sameFailure } from "../src/feedback.js";
 
 let pass = 0, fail = 0;
 const check = (name, cond, detail = "") => {
@@ -156,6 +156,34 @@ check("default queue path is under ~/.redditapis", /\.redditapis\/feedback-queue
   const now = /^([0-9a-f]{12})  drafted \S+\n\{\n  "type": "bug"/m.exec(txt(await tool({ action: "list" })))[1];
   await tool({ action: "discard", ids: [now] });
   check("only the earlier draft is left", queue().length === 1 && queue()[0].type === "missing_capability");
+}
+
+// a full queue: list stays short, cuts no draft, and every draft can be shown in full
+{
+  const dirF = mkdtempSync(join(tmpdir(), "redditapis-feedback-full-"));
+  const envF = { REDDITAPIS_FEEDBACK_DIR: dirF };
+  const t = createFeedbackHandler({ callEndpoint, version: "9.9.9", env: envF });
+  for (let i = 0; i < QUEUE_CAP; i++) await t({ type: "bug", title: `long ${i}`, details: `${i}`.repeat(8000) });
+  const all = readQueue(queuePath(envF));
+  const bodies = (s) => [...s.matchAll(/^([0-9a-f]{12})  drafted \S+\n(\{\n[\s\S]*?\n\})$/gm)].map((m) => [m[1], JSON.parse(m[2])]);
+  const exact = (pairs) => pairs.every(([id, body]) => JSON.stringify(body) === JSON.stringify(reportBody(all.find((d) => d.id === id))));
+  const first = txt(await t({ action: "list" }));
+  check("a full queue lists within the limit", first.length < LIST_MAX + 3000, String(first.length));
+  check("every draft listed there is whole", bodies(first).length === 2 && exact(bodies(first)));
+  check("the rest are named by id and title", all.slice(2).every((d) => first.includes(`- ${d.id} [bug] ${d.title}`)) && /8 more draft\(s\) left out/.test(first) && /with `ids`/.test(first));
+  let whole = 0;
+  for (const d of all) {
+    const one = bodies(txt(await t({ action: "list", ids: [d.id] })));
+    if (one.length === 1 && one[0][0] === d.id && exact(one)) whole++;
+  }
+  check("ids shows each draft alone and in full", whole === QUEUE_CAP, String(whole));
+  const unknown = await t({ action: "list", ids: ["deadbeef"] });
+  check("list refuses an unknown id", unknown.isError && /Unknown draft id/.test(txt(unknown)));
+  await t({ action: "discard", ids: all.map((d) => d.id) });
+  await t({ type: "bug", title: "escapes", details: `"${"\n\"".repeat(3990)}"` });
+  const big = txt(await t({ action: "list" }));
+  check("one draft is never cut, even at its longest", bodies(big).length === 1 && bodies(big)[0][1].details.length === 7982 && !/left out/.test(big));
+  rmSync(dirF, { recursive: true, force: true });
 }
 
 // discard

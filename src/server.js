@@ -131,6 +131,8 @@ function paywallResult(kind, detail = "", overrides = {}) {
 
 export function hintFor(status, path, error) {
   if (status === 401) return " (invalid or missing API key, verify REDDITAPIS_KEY at https://www.redditapis.com)";
+  // A monitoring plan answer, not a credits one: topping up does not fix it.
+  if (status === 402 && error === "subscription_required") return " (the API recognises no monitoring entitlement on this account; this is about the monitoring plan, not credits. Plans: https://www.redditapis.com/pricing)";
   if (status === 402) return " (insufficient credits, top up at https://www.redditapis.com)";
   if (status === 403) return " (access forbidden. The subreddit/user may be private, banned, or quarantined)";
   if (status === 404) {

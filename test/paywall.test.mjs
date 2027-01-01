@@ -65,6 +65,14 @@ const payloadOf = (r) => JSON.parse(r.content[0].text.split("\n\n").pop());
   ok("a top_up_url off www.redditapis.com is never relayed");
 }
 
+// A missing monitoring entitlement is named as that, never as "top up".
+{
+  const r = await call(402, '{"error":"subscription_required"}');
+  assert.match(r.content[0].text, /no monitoring entitlement on this account; this is about the monitoring plan, not credits/);
+  assert.doesNotMatch(r.content[0].text, /insufficient credits|top up/i);
+  ok("402 subscription_required: names the monitoring plan, not credits");
+}
+
 // NEGATIVE: a monitor plan / slot limit is a 402 too, and is NOT a credits problem.
 for (const body of ['{"error":"subscription_required"}', '{"error":"monitor_slots_exhausted"}']) {
   const r = await call(402, body);

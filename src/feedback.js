@@ -15,7 +15,9 @@
 // rules mechanically so a draft that reaches the server is well-formed, and it
 // auto-attaches the evidence the server already holds (the last failing call,
 // the client name from the MCP handshake, this package's version), so the model
-// never has to type identifiers it might get wrong.
+// never has to type identifiers it might get wrong. A stateless host (the hosted
+// server) builds one server per request, so there both are unknown and only what
+// the model supplies, plus the version, is attached.
 //
 // STATE ON DISK, ON PURPOSE. The queue outlives the session: a user can review
 // tomorrow what an agent drafted today. Writes are atomic (temp file + rename)
@@ -36,6 +38,12 @@ const EVIDENCE_MAX_BYTES = 4096;
 export function queuePath(env = process.env) {
   const dir = env.REDDITAPIS_FEEDBACK_DIR || join(homedir(), ".redditapis");
   return join(dir, "feedback-queue.json");
+}
+
+/** Why the queue could not be used. A file system error's own message names the
+ * path, which on the hosted server is a server path, so only its code is shown. */
+function reason(err) {
+  return err?.code ? `the feedback draft queue could not be read or written (${err.code})` : err?.message || String(err);
 }
 
 /** A draft this module can act on. Anything else in the file (a hand edit, an
@@ -86,7 +94,7 @@ async function withLock(path, fn) {
       try {
         if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) { rmSync(lock, { recursive: true, force: true }); continue; }
       } catch { /* vanished between checks; retry */ }
-      if (Date.now() > deadline) throw new Error(`feedback queue is locked by another process (${lock}); retry in a moment`);
+      if (Date.now() > deadline) throw new Error(`the feedback draft queue is in use by another process; retry in a moment`);
       await new Promise((r) => setTimeout(r, 25 + Math.floor(Math.random() * 50)));
     }
   }
@@ -141,6 +149,9 @@ export function reportBody(d) {
   return body;
 }
 
+/** Characters of full drafts one "list" reply carries; clients cut off longer results. */
+export const LIST_MAX = 20000;
+
 const showDraft = (d) => `${d.id}  drafted ${d.ts}\n${JSON.stringify(reportBody(d), null, 2)}`;
 
 /**
@@ -161,7 +172,7 @@ export function createFeedbackHandler({ callEndpoint, version, getClientInfo, ge
       if (action === "send") return await sendAction(args, path);
       return await withLock(path, () => run(action, args, path));
     } catch (err) {
-      return text(err?.message || String(err), true);
+      return text(reason(err), true);
     }
   };
 
@@ -218,7 +229,7 @@ export function createFeedbackHandler({ callEndpoint, version, getClientInfo, ge
       try {
         await removeFromQueue(path, [d.id]);
       } catch (err) {
-        stuck.push(`${d.id} (server id ${serverId ?? "unknown"}): ${err?.message || String(err)}`);
+        stuck.push(`${d.id} (server id ${serverId ?? "unknown"}): ${reason(err)}`);
       }
     }
     const remaining = readQueue(path).length;
@@ -269,7 +280,7 @@ export function createFeedbackHandler({ callEndpoint, version, getClientInfo, ge
       }
       writeQueue(path, drafts);
       return text(
-        `Saved as draft ${draft.id}${idx >= 0 ? " (replaced an earlier draft with the same title)" : ""}. ${drafts.length} draft(s) pending in the queue this server keeps (${path}). ` +
+        `Saved as draft ${draft.id}${idx >= 0 ? " (replaced an earlier draft with the same title)" : ""}. ${drafts.length} draft(s) pending in the queue this server keeps. ` +
           `Nothing was sent. Tell the user the draft is saved and not sent. To send it, show them action "list", ` +
           `then call action "send" with only the ids the user names, or "discard".`,
       );
@@ -277,18 +288,33 @@ export function createFeedbackHandler({ callEndpoint, version, getClientInfo, ge
 
     const drafts = readQueue(path);
 
-    if (action === "list") {
-      if (drafts.length === 0) return text(`No feedback drafts pending (${path}).`);
-      return text(
-        `${drafts.length} feedback draft(s) pending in the queue this server keeps (${path}). Each block below is the full report a send posts. Show them to the user in full and send only the ids they name:\n\n` +
-          drafts.map(showDraft).join("\n\n"),
-      );
-    }
+    if (action === "list" && drafts.length === 0) return text(`No feedback drafts pending.`);
 
     const ids = [...new Set((Array.isArray(args.ids) ? args.ids : []).map(String))];
-    if (ids.length === 0) return text(`action "${action}" needs ids: the draft ids the user named (from action "list").`, true);
+    if (ids.length === 0 && action !== "list") return text(`action "${action}" needs ids: the draft ids the user named (from action "list").`, true);
     const unknown = ids.filter((id) => !drafts.some((d) => d.id === id));
     if (unknown.length) return text(`Unknown draft id(s): ${unknown.join(", ")}. A draft that changed since it was listed has a new id. Run action "list" and show the user the current drafts.`, true);
+
+    if (action === "list") {
+      const shown = [];
+      const rest = [];
+      let size = 0;
+      for (const d of ids.length ? drafts.filter((x) => ids.includes(x.id)) : drafts) {
+        const block = showDraft(d);
+        // Whole drafts only. The first is always shown, however long it is.
+        if (shown.length && size + block.length > LIST_MAX) { rest.push(d); continue; }
+        shown.push(block);
+        size += block.length;
+      }
+      return text(
+        `${drafts.length} feedback draft(s) pending in the queue this server keeps. Each block below is the full report a send posts. Show them to the user in full and send only the ids they name:\n\n` +
+          shown.join("\n\n") +
+          (rest.length
+            ? `\n\n${rest.length} more draft(s) left out to keep this reply short. Call action "list" with \`ids\` to show each in full before the user decides on it:\n` +
+              rest.map((d) => `- ${d.id} [${d.type}] ${d.title}`).join("\n")
+            : ""),
+      );
+    }
 
     if (action === "discard") {
       const kept = drafts.filter((d) => !ids.includes(d.id));
