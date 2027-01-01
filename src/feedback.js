@@ -58,8 +58,11 @@ function isDraft(d) {
 // file, so a draft edited in the file, or saved by an older version whose ids
 // named only the title, cannot be sent under an id that was approved before.
 export function readQueue(path) {
+  let raw;
+  // No file is an empty queue. A file that cannot be read is not: the next write would empty it.
+  try { raw = readFileSync(path, "utf8"); } catch (err) { if (err?.code === "ENOENT") return []; throw err; }
   try {
-    const parsed = JSON.parse(readFileSync(path, "utf8"));
+    const parsed = JSON.parse(raw);
     return Array.isArray(parsed?.drafts) ? parsed.drafts.filter(isDraft).map((d) => ({ ...d, id: draftId(d) })) : [];
   } catch {
     return [];
@@ -267,7 +270,8 @@ export function createFeedbackHandler({ callEndpoint, version, getClientInfo, ge
         stuck.push(`${d.id} (server id ${serverId ?? "unknown"}): ${reason(err)}`);
       }
     }
-    const remaining = readQueue(path).length;
+    let remaining = "An unknown number of";   // the reports above went out: a queue that cannot be read now must not hide that
+    try { remaining = readQueue(path).length; } catch { /* said above */ }
     const lines = [];
     if (sent.length) lines.push(`Sent ${sent.length} report(s) to redditapis.com (free, not metered):\n  ${sent.join("\n  ")}\nCheck one later with reddit_feedback_get using the server id.`);
     if (failed.length) lines.push(`${failed.length} draft(s) stayed in the queue because the send failed:\n  ${failed.join("\n  ")}`);

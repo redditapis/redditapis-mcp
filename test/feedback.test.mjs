@@ -4,7 +4,7 @@
 // ZERO calls is the red test that matters (a draft that posted would send an
 // unreviewed report). The queue lives in a temp dir via REDDITAPIS_FEEDBACK_DIR
 // so a run never touches the developer's real queue.
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -415,6 +415,27 @@ rmSync(dir, { recursive: true, force: true });
   check("a draft the locked queue kept from going out is a failed send, not \"nothing failed\"", new RegExp(`send failed:\\n  ${id6}: `).test(t5) && !/nothing failed/.test(t5), t5);
   check("and it is still in the queue", JSON.parse(rf(qp5, "utf8")).drafts.some((d) => d.id === id6));
   rm(dir5, { recursive: true, force: true });
+
+  // the file itself turns unreadable while the first report is on its way: nothing is emptied, nothing is called handled
+  const dir6 = mkd(jn(td(), "rapi-feedback-unreadable-"));
+  const env6 = { REDDITAPIS_FEEDBACK_DIR: dir6 };
+  const qp6 = queuePath(env6);
+  const sendsThen = createFeedbackHandler({
+    callEndpoint: async () => { chmodSync(qp6, 0o000); return { content: [{ type: "text", text: JSON.stringify({ id: "srv-first" }) }] }; },
+    version: "9.9.9", getClientInfo: () => ({ name: "a", version: "1" }), getLastError: () => null, env: env6,
+  });
+  for (const title of ["goes out", "waits"]) await sendsThen({ type: "bug", title, details: "- What happened: 1\n- Repro: 3\n- Evidence: 4" });
+  const ids6 = JSON.parse(rf(qp6, "utf8")).drafts.map((d) => d.id);
+  await sendsThen({ action: "list" });
+  const t6 = (await sendsThen({ action: "send", ids: ids6 })).content[0].text;
+  if (process.getuid?.() !== 0) {   // root reads every file
+    const listed = await sendsThen({ action: "list" });
+    chmodSync(qp6, 0o600);
+    check("an unreadable queue file keeps its drafts", JSON.parse(rf(qp6, "utf8")).drafts.some((d) => d.id === ids6[1]), t6);
+    check("the report that went out is named, the other is a failed send", /srv-first/.test(t6) && new RegExp(`send failed:\\n  ${ids6[1]}: `).test(t6) && !/nothing failed/.test(t6), t6);
+    check("and a list of it is an error, not an empty queue", listed.isError === true && !/No feedback drafts/.test(listed.content[0].text), listed.content[0].text);
+  }
+  rm(dir6, { recursive: true, force: true });
 }
 
 console.log(`feedback: ${pass} passed, ${fail} failed`);
