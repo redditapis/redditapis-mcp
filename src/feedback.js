@@ -156,7 +156,8 @@ export const LIST_MAX = 20000;
  * (REDDITAPIS_TIMEOUT_MS, 30 s unless set). A mark in the future comes from a clock that moved back and does not count. */
 function sendingNow(d, env) {
   const age = Date.now() - d.sending;
-  return age >= 0 && age < Math.max(60_000, 2 * (Number(env.REDDITAPIS_TIMEOUT_MS) || 0));
+  const timeout = Number(env.REDDITAPIS_TIMEOUT_MS);
+  return age >= 0 && age < Math.max(60_000, Number.isFinite(timeout) ? 2 * timeout : 0);
 }
 
 const showDraft = (d) => `${d.id}  drafted ${d.ts}\n${JSON.stringify(reportBody(d), null, 2)}`;
@@ -238,7 +239,7 @@ export function createFeedbackHandler({ callEndpoint, version, getClientInfo, ge
     const stuck = [];
     for (const d of picked.drafts) {
       let claimed;
-      try { claimed = await claim(path, d.id); } catch (err) { claimed = reason(err); }
+      try { claimed = await claim(path, d.id); } catch (err) { failed.push(`${d.id}: ${reason(err)}`); continue; }
       if (claimed !== true) {
         skipped.push(`${d.id}: ${claimed}`);
         continue;

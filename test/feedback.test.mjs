@@ -353,6 +353,7 @@ check("default queue path is under ~/.redditapis", /\.redditapis\/feedback-queue
   check("a send 30 s ago still counts", /still running/.test(await at(-30_000)));
   check("a send 61 s ago does not", /Sent 1/.test(await at(-61_000)));
   check("a mark one day ahead does not", /Sent 1/.test(await at(86_400_000)));
+  check("an endless timeout does not", /Sent 1/.test(await at(-61_000, { REDDITAPIS_TIMEOUT_MS: "Infinity" })));
   check("a longer configured timeout counts longer", /still running/.test(await at(-61_000, { REDDITAPIS_TIMEOUT_MS: "120000" })));
 }
 {
@@ -401,15 +402,18 @@ rmSync(dir, { recursive: true, force: true });
     version: "9.9.9", getClientInfo: () => ({ name: "a", version: "1" }), getLastError: () => null, env: env5,
   });
   await stuckTool({ type: "bug", title: "stuck one", details: "- What happened: 1\n- Repro: 3\n- Evidence: 4" });
-  const id5 = JSON.parse(rf(qp5, "utf8")).drafts[0].id;
+  await stuckTool({ type: "bug", title: "never reached", details: "- What happened: 1\n- Repro: 3\n- Evidence: 4" });
+  const [id5, id6] = JSON.parse(rf(qp5, "utf8")).drafts.map((d) => d.id);
   await stuckTool({ action: "list" });
-  const r5 = await stuckTool({ action: "send", ids: [id5] });
+  const r5 = await stuckTool({ action: "send", ids: [id5, id6] });
   rm(lockDir, { recursive: true, force: true });
   const t5 = r5.content[0].text;
   check("posted once even though the removal failed", posts5 === 1);
   check("the send is reported as a success, not an error", !r5.isError, t5);
   check("the server id is still reported", /srv-stuck/.test(t5), t5);
   check("the caller is told not to resend and to discard", /WERE posted/.test(t5) && new RegExp(id5).test(t5) && /discard/.test(t5), t5);
+  check("a draft the locked queue kept from going out is a failed send, not \"nothing failed\"", new RegExp(`send failed:\\n  ${id6}: `).test(t5) && !/nothing failed/.test(t5), t5);
+  check("and it is still in the queue", JSON.parse(rf(qp5, "utf8")).drafts.some((d) => d.id === id6));
   rm(dir5, { recursive: true, force: true });
 }
 
