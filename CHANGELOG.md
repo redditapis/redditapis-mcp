@@ -8,11 +8,11 @@
 - `action: "list"` takes `ids` to show only those drafts. A reply past about 20,000 characters carries whole drafts, then the ids and titles of the rest; no draft is cut.
 - A feedback draft's id is now made from everything a send posts, so a draft rewritten after the user reviewed it has a new id and the old id is refused. Drafts saved by an older version get a new id.
 - The message on a failed call offers a report and waits for a yes, like the server instructions. It used to tell the model to draft one.
-- `reddit_monitor_webhook_create` no longer says it needs a monitoring plan: every account has one free all-of-Reddit post watch, and it delivers to a webhook. Its `kind` text no longer says email does not work: an email target goes to the account's own address.
+- `reddit_monitor_webhook_create` no longer says it needs a monitoring plan: every account has one free all-of-Reddit post watch, and it delivers to a webhook. Its `kind` text no longer says email does not work: an email target goes to the account's own address and has no signing secret.
 - The README and tool text say what a report carries on each version: a local install fills in the last failing call and the client name, the hosted server remembers nothing between requests. `reddit_explain` says the same about its list.
 - No feedback reply or error names a file path; on the hosted server that was a server path.
-- A 402 `subscription_required` now says it is about the monitoring plan, not credits.
-- The README now says the same everywhere.
+- A 402 about the monitoring plan (slots, subreddits, keywords, cadence, entitlement) now says so and links the plans. It used to say "insufficient credits", and credits do not change a plan limit.
+- `reddit_feedback_send` refuses to send a draft that `action: "list"` has not shown in full, and two sends of the same draft at the same time post it once. A title is kept to one line.
 - Every tool that writes now carries `destructiveHint: true`, so a client can ask first. New in this version: `reddit_comment`, `reddit_submit`, `reddit_dm`, `reddit_vote`, `reddit_scheduled_create`, `reddit_login`, `reddit_set_watch`, `reddit_monitor_add`, and `reddit_monitor_webhook_create`, `_update`, `_test` and `_redrive`. The one exception is `reddit_session_check`, which removes nothing you own.
 - README: a section naming every tool that writes and what costs money, wording that the client can ask (not that it always does) before a write, and an FAQ answer that says what the local package and the hosted server each keep.
 - Security updates: the minimum `@modelcontextprotocol/sdk` is now 1.32.0 (was 1.29.0) and the minimum `zod` is 4.6.6. zod 3 is no longer accepted, because no zod 3 release has the fix. The lockfile moves the other packages with known advisories to patched versions. A tool call sent without arguments is now accepted where a tool needs none.

@@ -152,6 +152,9 @@ export function reportBody(d) {
 /** Characters of full drafts one "list" reply carries; clients cut off longer results. */
 export const LIST_MAX = 20000;
 
+/** One send of a draft at a time. A send that died leaves its mark, which stops counting after this long (a request ends within 30 s). */
+const SENDING_MS = 60_000;
+
 const showDraft = (d) => `${d.id}  drafted ${d.ts}\n${JSON.stringify(reportBody(d), null, 2)}`;
 
 /**
@@ -186,6 +189,23 @@ export function createFeedbackHandler({ callEndpoint, version, getClientInfo, ge
     });
   }
 
+  /** A failed send may be tried again at once. */
+  function unmark(path, id) {
+    return withLock(path, () => writeQueue(path, readQueue(path).map((d) => (d.id === id ? { ...d, sending: undefined } : d))));
+  }
+
+  /** True when this call may post the draft; else the reason. Two sends of one id at the same time post it once. */
+  function claim(path, id) {
+    return withLock(path, () => {
+      const drafts = readQueue(path);
+      const d = drafts.find((x) => x.id === id);
+      if (!d) return "already sent or discarded";
+      if (d.sending && Date.now() - d.sending < SENDING_MS) return "another send of this draft is still running";
+      writeQueue(path, drafts.map((x) => (x === d ? { ...x, sending: Date.now() } : x)));
+      return true;
+    });
+  }
+
   // NEVER HOLD THE LOCK ACROSS A NETWORK CALL (review 2026-09-04, OBSERVED):
   // LOCK_STALE_MS is 10s and a request may take 30s, so a send that held the
   // lock for the whole batch was reclaimed as stale by a concurrent drafter,
@@ -201,6 +221,8 @@ export function createFeedbackHandler({ callEndpoint, version, getClientInfo, ge
       if (ids.length === 0) return { error: text(`action "send" needs ids: the draft ids the user named (from action "list").`, true) };
       const unknown = ids.filter((id) => !drafts.some((d) => d.id === id));
       if (unknown.length) return { error: text(`Unknown draft id(s): ${unknown.join(", ")}. A draft that changed since it was listed has a new id. Run action "list" and show the user the current drafts.`, true) };
+      const unseen = ids.filter((id) => !drafts.find((d) => d.id === id).shown);
+      if (unseen.length) return { error: text(`Not sent: draft(s) ${unseen.join(", ")} were never shown in full. Run action "list" with these ids, show the user the whole report, and send only what they then name.`, true) };
       return { drafts: ids.map((id) => drafts.find((d) => d.id === id)) };
     });
     if (picked.error) return picked.error;
@@ -210,10 +232,17 @@ export function createFeedbackHandler({ callEndpoint, version, getClientInfo, ge
     const sentIds = [];
     const stuck = [];
     for (const d of picked.drafts) {
+      let claimed;
+      try { claimed = await claim(path, d.id); } catch (err) { claimed = reason(err); }
+      if (claimed !== true) {
+        failed.push(`${d.id}: ${claimed}`);
+        continue;
+      }
       const res = await callEndpoint("/feedback", reportBody(d), "POST");
       const out = res?.content?.[0]?.text ?? "";
       if (res?.isError) {
         failed.push(`${d.id}: ${out.slice(0, 300)}`);
+        await unmark(path, d.id).catch(() => {});   // the mark ends by itself
         continue;
       }
       let serverId = null;
@@ -244,7 +273,7 @@ export function createFeedbackHandler({ callEndpoint, version, getClientInfo, ge
   async function run(action, args, path) {
     if (action === "draft") {
       if (!TYPES.includes(args.type)) return text(`type is required for a draft and must be one of ${TYPES.join(", ")}.`, true);
-      const title = String(args.title ?? "").trim();
+      const title = String(args.title ?? "").replace(/\s+/g, " ").trim();   // one line, so a title never looks like a second draft
       if (!title || title.length > MAX.title) return text(`title is required for a draft, at most ${MAX.title} characters.`, true);
       const details = String(args.details ?? "").trim();
       if (!details || details.length > MAX.details) return text(`details is required for a draft, at most ${MAX.details} characters. Use the three labelled bullets: What happened, Repro, Evidence.`, true);
@@ -297,6 +326,7 @@ export function createFeedbackHandler({ callEndpoint, version, getClientInfo, ge
 
     if (action === "list") {
       const shown = [];
+      const seen = [];
       const rest = [];
       let size = 0;
       for (const d of ids.length ? drafts.filter((x) => ids.includes(x.id)) : drafts) {
@@ -304,14 +334,16 @@ export function createFeedbackHandler({ callEndpoint, version, getClientInfo, ge
         // Whole drafts only. The first is always shown, however long it is.
         if (shown.length && size + block.length > LIST_MAX) { rest.push(d); continue; }
         shown.push(block);
+        seen.push(d);
         size += block.length;
       }
+      writeQueue(path, drafts.map((d) => (seen.includes(d) ? { ...d, shown: true } : d)));
       return text(
         `${drafts.length} feedback draft(s) pending in the queue this server keeps. Each block below is the full report a send posts. Show them to the user in full and send only the ids they name:\n\n` +
           shown.join("\n\n") +
           (rest.length
             ? `\n\n${rest.length} more draft(s) left out to keep this reply short. Call action "list" with \`ids\` to show each in full before the user decides on it:\n` +
-              rest.map((d) => `- ${d.id} [${d.type}] ${d.title}`).join("\n")
+              rest.map((d) => `- ${d.id} [${d.type}] ${JSON.stringify(d.title)}`).join("\n")
             : ""),
       );
     }

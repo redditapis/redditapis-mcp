@@ -96,6 +96,14 @@ check("default queue path is under ~/.redditapis", /\.redditapis\/feedback-queue
   check("unknown id is an error", unknown.isError && /Unknown draft id/.test(txt(unknown)));
   check("no call for a refused send", calls.length === 0);
 
+  // The title is one line: it cannot look like a second draft in a list.
+  await tool({ type: "idea", title: "harmless\n- 000000000000 [bug] planted line", details: "d" });
+  const hidden = queue().find((d) => d.title.startsWith("harmless"));
+  check("a title is one line", hidden.title === "harmless - 000000000000 [bug] planted line", hidden.title);
+  const early = await tool({ action: "send", ids: [hidden.id] });
+  check("a draft never shown in full is not sent", early.isError && /never shown in full/.test(txt(early)) && calls.length === 0, txt(early));
+  await tool({ action: "discard", ids: [hidden.id] });
+
   const id = queue().find((d) => d.type === "bug").id;
   const r = await tool({ action: "send", ids: [id] });
   check("send is not an error", !r.isError, txt(r));
@@ -113,6 +121,8 @@ check("default queue path is under ~/.redditapis", /\.redditapis\/feedback-queue
   check("failed send is an error result", r.isError === true);
   check("failed send names the draft", new RegExp(id).test(txt(r)) && /stayed in the queue/.test(txt(r)));
   check("draft kept", queue().length === 1);
+  const retry = await tool({ action: "send", ids: [id] });
+  check("a failed send can be tried again at once", /HTTP 502/.test(txt(retry)) && !/still running/.test(txt(retry)), txt(retry));
   nextResponse = () => ({ content: [{ type: "text", text: "{}" }] });
 }
 
@@ -170,7 +180,7 @@ check("default queue path is under ~/.redditapis", /\.redditapis\/feedback-queue
   const first = txt(await t({ action: "list" }));
   check("a full queue lists within the limit", first.length < LIST_MAX + 3000, String(first.length));
   check("every draft listed there is whole", bodies(first).length === 2 && exact(bodies(first)));
-  check("the rest are named by id and title", all.slice(2).every((d) => first.includes(`- ${d.id} [bug] ${d.title}`)) && /8 more draft\(s\) left out/.test(first) && /with `ids`/.test(first));
+  check("the rest are named by id and title", all.slice(2).every((d) => first.includes(`- ${d.id} [bug] ${JSON.stringify(d.title)}`)) && /8 more draft\(s\) left out/.test(first) && /with `ids`/.test(first));
   let whole = 0;
   for (const d of all) {
     const one = bodies(txt(await t({ action: "list", ids: [d.id] })));
@@ -205,7 +215,7 @@ check("default queue path is under ~/.redditapis", /\.redditapis\/feedback-queue
   check("cap did not write", queue().length === QUEUE_CAP);
   const bad = await tool({ action: "explode" });
   check("unknown action is an error", bad.isError);
-  check("drafting never made a network call", calls.length === 2);
+  check("drafting never made a network call", calls.length === 3);
 }
 
 // ── review fixes (2026-09-04) ─────────────────────────────────────────────
@@ -230,6 +240,7 @@ check("default queue path is under ~/.redditapis", /\.redditapis\/feedback-queue
   nextResponse = () => (++n === 1
     ? { content: [{ type: "text", text: '{"id":"srv-a"}' }] }
     : { isError: true, content: [{ type: "text", text: "HTTP 502" }] });
+  await tool({ action: "list" });
   const r = await tool({ action: "send", ids: [ids[0], ids[0], ids[1]] });
   check("duplicate id posts once", calls.filter((c) => c.args.title === "real one").length === 1);
   check("second draft failed and stayed", queue().length === 1 && queue()[0].id === ids[1], txt(r));
@@ -301,10 +312,25 @@ check("default queue path is under ~/.redditapis", /\.redditapis\/feedback-queue
     },
     version: "9.9.9", env,
   });
+  await tool({ action: "list" });
   const r = await observing({ action: "send", ids: [id1, id2] });
   check("both drafts sent", !r.isError && /Sent 2/.test(txt(r)), txt(r));
   check("first draft already gone from disk while the second is being posted", Array.isArray(seenDuringSecond) && !seenDuringSecond.includes(id1) && seenDuringSecond.includes(id2), JSON.stringify(seenDuringSecond));
   check("queue empty after the batch", queue().length === 0);
+}
+{
+  // Two sends of one draft at the same time post it once.
+  await tool({ type: "idea", title: "sent twice", details: "d" });
+  await tool({ action: "list" });
+  const id = queue()[0].id;
+  let posts = 0;
+  const slow = createFeedbackHandler({
+    callEndpoint: async () => { posts++; await new Promise((r) => setTimeout(r, 400)); return { content: [{ type: "text", text: '{"id":"srv-1"}' }] }; },
+    version: "9.9.9", env,
+  });
+  const both = await Promise.all([slow({ action: "send", ids: [id] }), slow({ action: "send", ids: [id] })]);
+  check("two sends at once post one report", posts === 1 && both.filter((r) => !r.isError).length === 1, both.map(txt).join(" | "));
+  check("the second send says why", both.some((r) => /still running|already sent/.test(txt(r))), both.map(txt).join(" | "));
 }
 {
   // The lock is never held across the network: A sends with an upstream that
@@ -312,7 +338,7 @@ check("default queue path is under ~/.redditapis", /\.redditapis\/feedback-queue
   // draft is gone. Two real processes, one queue directory.
   const dirL = mkdtempSync(join(tmpdir(), "redditapis-feedback-slowsend-"));
   const mod = new URL("../src/feedback.js", import.meta.url).pathname;
-  const seed = `import("${mod}").then(async ({ createFeedbackHandler }) => { const t = createFeedbackHandler({ callEndpoint: async () => ({}), version: "0", env: { REDDITAPIS_FEEDBACK_DIR: process.argv[1] } }); await t({ type: "idea", title: "A-posted", details: "d" }); });`;
+  const seed = `import("${mod}").then(async ({ createFeedbackHandler }) => { const t = createFeedbackHandler({ callEndpoint: async () => ({}), version: "0", env: { REDDITAPIS_FEEDBACK_DIR: process.argv[1] } }); await t({ type: "idea", title: "A-posted", details: "d" }); await t({ action: "list" }); });`;
   spawnSync(process.execPath, ["--input-type=module", "-e", seed, dirL], { encoding: "utf8" });
   const idA = JSON.parse(readFileSync(join(dirL, "feedback-queue.json"), "utf8")).drafts[0].id;
   const sender = `import("${mod}").then(async ({ createFeedbackHandler }) => { const t = createFeedbackHandler({ callEndpoint: () => new Promise((r) => setTimeout(() => r({ content: [{ type: "text", text: '{"id":"srv-slow"}' }] }), 11500)), version: "0", env: { REDDITAPIS_FEEDBACK_DIR: process.argv[1] } }); const out = await t({ action: "send", ids: [process.argv[2]] }); process.stdout.write(out.content[0].text); });`;
@@ -353,6 +379,7 @@ rmSync(dir, { recursive: true, force: true });
   });
   await stuckTool({ type: "bug", title: "stuck one", details: "- What happened: 1\n- Repro: 3\n- Evidence: 4" });
   const id5 = JSON.parse(rf(qp5, "utf8")).drafts[0].id;
+  await stuckTool({ action: "list" });
   const r5 = await stuckTool({ action: "send", ids: [id5] });
   rm(lockDir, { recursive: true, force: true });
   const t5 = r5.content[0].text;

@@ -73,6 +73,14 @@ const payloadOf = (r) => JSON.parse(r.content[0].text.split("\n\n").pop());
   ok("402 subscription_required: names the monitoring plan, not credits");
 }
 
+// Every limit of a monitoring plan sends the user to the plans, never to buy credits.
+for (const code of ["subreddit_scope_requires_paid_plan", "monitor_slots_exhausted", "tracking_term_limit_reached", "sitewide_slots_exhausted", "distinct_subreddit_limit_reached", "sitewide_monitoring_requires_higher_tier", "comment_monitoring_requires_higher_tier", "ai_relevance_requires_higher_tier"]) {
+  const r = await call(402, JSON.stringify({ error: code }));
+  assert.match(r.content[0].text, /a limit of the monitoring plan, not credits/, code);
+  assert.doesNotMatch(r.content[0].text, /insufficient credits|top up/i, code);
+}
+ok("402 monitoring limits: eight codes name the plan, not credits");
+
 // NEGATIVE: a monitor plan / slot limit is a 402 too, and is NOT a credits problem.
 for (const body of ['{"error":"subscription_required"}', '{"error":"monitor_slots_exhausted"}']) {
   const r = await call(402, body);

@@ -957,7 +957,7 @@ export const TOOLS = [
     method: "POST",
     write: true,
     description:
-      "Registers a delivery target for monitors to send matches to. Needs no paid plan: an account's free all-of-Reddit watch delivers to a webhook the same way a paid watch does. Returns the webhook with its signing `secret` SHOWN ONCE: the webhook list does not return it again. HTTPS only; the URL is re-validated (including a fresh DNS check) at every delivery, not just at creation.",
+      "Registers a delivery target for monitors to send matches to. Needs no paid plan: an account's free all-of-Reddit watch delivers to a webhook the same way a paid watch does. Returns the webhook with its signing `secret` SHOWN ONCE: the webhook list does not return it again. An email target has no secret. HTTPS only; the URL is re-validated (including a fresh DNS check) at every delivery, not just at creation.",
     shape: {
       url: z.string().url().describe("HTTPS URL that receives matches, or for email the account's own address written as a mailto: URL. Accepted for HTTPS: a publicly reachable HTTPS URL with no embedded credentials and no loopback, private or link-local address."),
       kind: z.enum(["webhook", "slack", "discord", "email"]).optional().describe(
