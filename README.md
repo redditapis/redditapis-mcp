@@ -14,7 +14,7 @@ Website: https://www.redditapis.com/mcp
 
 ## Quick start
 
-No install needed. Run with `npx`. You need one thing: an API key from **[redditapis.com](https://www.redditapis.com)**. Reads work with just that key, so there is no account login or session step to set up. Every account can also run one free all-of-Reddit post watch and register a webhook for it; any other monitor needs a paid monitoring plan.
+No install needed. Run with `npx`. You need one thing: an API key from **[redditapis.com](https://www.redditapis.com)**. Public reads work with just that key, so there is no account login or session step to set up. Every account can also run one free all-of-Reddit post watch and register a webhook for it; any other monitor needs a paid monitoring plan.
 
 ## Setup
 
@@ -282,7 +282,7 @@ On Reddit, as your connected account:
 
 On your redditapis.com account:
 
-- `reddit_monitor_add` and `reddit_set_watch` create a monitor, which then sends matches to your webhooks. If your account has no delivery target, matches go to your account's own email, at most once an hour. `reddit_monitor_update` changes one and `reddit_monitor_remove` deletes one.
+- `reddit_monitor_add` and `reddit_set_watch` create a monitor, which then sends matches to your webhooks. If your account has no active delivery target, matches go to your account's own email, at most once an hour, unless you turned those emails off. `reddit_monitor_update` changes one and `reddit_monitor_remove` deletes one.
 - `reddit_monitor_webhook_create` adds a delivery target, `reddit_monitor_webhook_update` changes one and `reddit_monitor_webhook_delete` deletes one. `reddit_monitor_webhook_test` and `reddit_monitor_webhook_redrive` send deliveries to it.
 - `reddit_feedback_send` saves, sends or discards a feedback report.
 
@@ -367,7 +367,7 @@ q: "my product name"
 
 Later, `reddit_monitor_deliveries` with `{ id: "<monitor id from the add response>" }` returns the actual matching posts sent so far, or `reddit_monitor_health` for just the counts.
 
-## No session needed for reads; one watch is free, other monitors need a paid plan
+## No session needed for public reads; one watch is free, other monitors need a paid plan
 
 Public reads need nothing but your API key -- no account linking, login, or cookie step. Your own home feed and your upvoted, saved, hidden and gilded lists need your Reddit cookies, and flairs or moderators can need a connected account. Reddit write actions (commenting, posting, voting, sending DMs) need one extra step: `reddit_connect` stores your Reddit session on our side, encrypted, so later calls carry no cookies. Until you connect, no tool can post, vote or DM as you, and `reddit_disconnect` deletes the stored session at any time. Monitor/webhook management tools are a different kind of write: they configure your OWN redditapis.com account (an alerting subscription). Every account can run one free all-of-Reddit post watch and register webhooks for it. Naming a subreddit, matching comments, a faster cadence and any further watch need a paid monitoring plan. Reading your own list, health or delivery history never does.
 
