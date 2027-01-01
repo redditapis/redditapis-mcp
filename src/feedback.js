@@ -152,8 +152,12 @@ export function reportBody(d) {
 /** Characters of full drafts one "list" reply carries; clients cut off longer results. */
 export const LIST_MAX = 20000;
 
-/** One send of a draft at a time. A send that died leaves its mark, which stops counting after this long (a request ends within 30 s). */
-const SENDING_MS = 60_000;
+/** One send of a draft at a time. A send that died leaves its mark, which stops counting once its request must have ended
+ * (REDDITAPIS_TIMEOUT_MS, 30 s unless set). A mark in the future comes from a clock that moved back and does not count. */
+function sendingNow(d, env) {
+  const age = Date.now() - d.sending;
+  return age >= 0 && age < Math.max(60_000, 2 * (Number(env.REDDITAPIS_TIMEOUT_MS) || 0));
+}
 
 const showDraft = (d) => `${d.id}  drafted ${d.ts}\n${JSON.stringify(reportBody(d), null, 2)}`;
 
@@ -200,7 +204,7 @@ export function createFeedbackHandler({ callEndpoint, version, getClientInfo, ge
       const drafts = readQueue(path);
       const d = drafts.find((x) => x.id === id);
       if (!d) return "already sent or discarded";
-      if (d.sending && Date.now() - d.sending < SENDING_MS) return "another send of this draft is still running";
+      if (sendingNow(d, env)) return "another send of this draft is still running";
       writeQueue(path, drafts.map((x) => (x === d ? { ...x, sending: Date.now() } : x)));
       return true;
     });
@@ -221,7 +225,7 @@ export function createFeedbackHandler({ callEndpoint, version, getClientInfo, ge
       if (ids.length === 0) return { error: text(`action "send" needs ids: the draft ids the user named (from action "list").`, true) };
       const unknown = ids.filter((id) => !drafts.some((d) => d.id === id));
       if (unknown.length) return { error: text(`Unknown draft id(s): ${unknown.join(", ")}. A draft that changed since it was listed has a new id. Run action "list" and show the user the current drafts.`, true) };
-      const unseen = ids.filter((id) => !drafts.find((d) => d.id === id).shown);
+      const unseen = ids.filter((id) => drafts.find((d) => d.id === id).shown !== id);
       if (unseen.length) return { error: text(`Not sent: draft(s) ${unseen.join(", ")} were never shown in full. Run action "list" with these ids, show the user the whole report, and send only what they then name.`, true) };
       return { drafts: ids.map((id) => drafts.find((d) => d.id === id)) };
     });
@@ -229,13 +233,14 @@ export function createFeedbackHandler({ callEndpoint, version, getClientInfo, ge
 
     const sent = [];
     const failed = [];
+    const skipped = [];
     const sentIds = [];
     const stuck = [];
     for (const d of picked.drafts) {
       let claimed;
       try { claimed = await claim(path, d.id); } catch (err) { claimed = reason(err); }
       if (claimed !== true) {
-        failed.push(`${d.id}: ${claimed}`);
+        skipped.push(`${d.id}: ${claimed}`);
         continue;
       }
       const res = await callEndpoint("/feedback", reportBody(d), "POST");
@@ -265,6 +270,7 @@ export function createFeedbackHandler({ callEndpoint, version, getClientInfo, ge
     const lines = [];
     if (sent.length) lines.push(`Sent ${sent.length} report(s) to redditapis.com (free, not metered):\n  ${sent.join("\n  ")}\nCheck one later with reddit_feedback_get using the server id.`);
     if (failed.length) lines.push(`${failed.length} draft(s) stayed in the queue because the send failed:\n  ${failed.join("\n  ")}`);
+    if (skipped.length) lines.push(`${skipped.length} draft(s) were not sent by this call, and nothing failed. Do not draft them again:\n  ${skipped.join("\n  ")}`);
     if (stuck.length) lines.push(`${stuck.length} report(s) WERE posted but the draft could not be removed (the queue was locked). Do not send these ids again; remove them with action "discard":\n  ${stuck.join("\n  ")}`);
     lines.push(`${remaining} draft(s) still pending.`);
     return text(lines.join("\n\n"), sent.length === 0);
@@ -337,7 +343,7 @@ export function createFeedbackHandler({ callEndpoint, version, getClientInfo, ge
         seen.push(d);
         size += block.length;
       }
-      writeQueue(path, drafts.map((d) => (seen.includes(d) ? { ...d, shown: true } : d)));
+      writeQueue(path, drafts.map((d) => (seen.includes(d) ? { ...d, shown: d.id } : d)));
       return text(
         `${drafts.length} feedback draft(s) pending in the queue this server keeps. Each block below is the full report a send posts. Show them to the user in full and send only the ids they name:\n\n` +
           shown.join("\n\n") +

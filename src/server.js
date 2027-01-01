@@ -133,7 +133,7 @@ export function hintFor(status, path, error) {
   if (status === 401) return " (invalid or missing API key, verify REDDITAPIS_KEY at https://www.redditapis.com)";
   // A monitoring plan answer, not a credits one: topping up does not fix it.
   if (status === 402 && error === "subscription_required") return " (the API recognises no monitoring entitlement on this account; this is about the monitoring plan, not credits. Plans: https://www.redditapis.com/pricing)";
-  // Every other 402 code is a monitoring plan limit: a slot, a subreddit, a keyword or a cadence the plan does not include.
+  // Every other 402 code is a monitoring plan limit: a slot, a subreddit, a keyword or a kind of watch the plan does not include.
   if (status === 402 && error && error !== "Insufficient credits") return " (a limit of the monitoring plan, not credits: adding credits does not change it. Plans: https://www.redditapis.com/pricing)";
   if (status === 402) return " (insufficient credits, top up at https://www.redditapis.com)";
   if (status === 403) return " (access forbidden. The subreddit/user may be private, banned, or quarantined)";

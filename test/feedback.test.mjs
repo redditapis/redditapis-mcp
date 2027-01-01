@@ -158,11 +158,15 @@ check("default queue path is under ~/.redditapis", /\.redditapis\/feedback-queue
   check("a changed client gives a new id", only().id !== approvedBug);
   // A draft edited in the file, with its old id left in place, is refused too.
   const edited = only().id;
+  await tool({ action: "list", ids: [edited] });
   const raw = JSON.parse(readFileSync(queuePath(env), "utf8"));
   raw.drafts.find((d) => d.id === edited).details = "edited on disk";
   writeFileSync(queuePath(env), JSON.stringify(raw));
   const r = await tool({ action: "send", ids: [edited] });
   check("an edit in the file is refused under the old id", r.isError && /Unknown draft id/.test(txt(r)) && calls.length === before, txt(r));
+  const unseenId = queue().find((d) => d.details === "edited on disk") && draftId(queue().find((d) => d.details === "edited on disk"));
+  const sneaked = await tool({ action: "send", ids: [unseenId] });
+  check("an edit in the file counts as never shown under its new id", sneaked.isError && /never shown in full/.test(txt(sneaked)) && calls.length === before, txt(sneaked));
   const now = /^([0-9a-f]{12})  drafted \S+\n\{\n  "type": "bug"/m.exec(txt(await tool({ action: "list" })))[1];
   await tool({ action: "discard", ids: [now] });
   check("only the earlier draft is left", queue().length === 1 && queue()[0].type === "missing_capability");
@@ -330,7 +334,26 @@ check("default queue path is under ~/.redditapis", /\.redditapis\/feedback-queue
   });
   const both = await Promise.all([slow({ action: "send", ids: [id] }), slow({ action: "send", ids: [id] })]);
   check("two sends at once post one report", posts === 1 && both.filter((r) => !r.isError).length === 1, both.map(txt).join(" | "));
+  check("the second send is not called a failure", both.some((r) => /not sent by this call, and nothing failed/.test(txt(r))) && !both.some((r) => /send failed/.test(txt(r))), both.map(txt).join(" | "));
   check("the second send says why", both.some((r) => /still running|already sent/.test(txt(r))), both.map(txt).join(" | "));
+}
+{
+  // A mark left by a send that died: a recent one blocks, an old one and one from a clock that moved back do not.
+  const at = async (ms, more = {}) => {
+    await tool({ type: "idea", title: "left behind", details: "d" });
+    await tool({ action: "list" });
+    const raw = JSON.parse(readFileSync(queuePath(env), "utf8"));
+    raw.drafts[0].sending = Date.now() + ms;
+    writeFileSync(queuePath(env), JSON.stringify(raw));
+    const t = createFeedbackHandler({ callEndpoint, version: "9.9.9", getClientInfo: () => ({ name: "claude-code", version: "2.1.259" }), env: { ...env, ...more } });
+    const r = await t({ action: "send", ids: [queue()[0].id] });
+    await tool({ action: "discard", ids: queue().map((d) => d.id) });
+    return txt(r);
+  };
+  check("a send 30 s ago still counts", /still running/.test(await at(-30_000)));
+  check("a send 61 s ago does not", /Sent 1/.test(await at(-61_000)));
+  check("a mark one day ahead does not", /Sent 1/.test(await at(86_400_000)));
+  check("a longer configured timeout counts longer", /still running/.test(await at(-61_000, { REDDITAPIS_TIMEOUT_MS: "120000" })));
 }
 {
   // The lock is never held across the network: A sends with an upstream that
