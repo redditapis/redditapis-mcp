@@ -104,7 +104,7 @@ Authentication is a Bearer token: the server sends `Authorization: Bearer <REDDI
 
 ## Tools
 
-76 tools and 3 playbook resources: 40 Reddit reads, 17 Reddit account tools (log in, connect, status, a live session check, disconnect, comment, submit, vote, DM, read DM threads and messages, set the profile description, display name or avatar, and schedule, list or cancel a post or comment for later), 12 monitor/webhook management tools, `reddit_set_watch` (one call that stands up a whole watch), `reddit_explain` (where the rows you are holding came from), 3 feedback tools, and 2 account tools (`reddit_account_me`, which is also where the credit balance lives, and `reddit_account_payments`, the top-up history). Reddit writes (commenting, posting, voting, DMs) act as YOUR Reddit account and only after you connect it with `reddit_connect`; each is marked as a write so your client can ask before it runs. Monitor/webhook tools configure your OWN redditapis.com account (an alerting subscription), never Reddit itself, and the feedback tools send a report to the redditapis.com team, never to Reddit. Every read works with just your API key; one all-of-Reddit post watch and its webhooks are free, and any other monitor needs a paid plan (see Monitoring below). The feedback tools are free and need only your key.
+76 tools and 3 playbook resources: 40 Reddit reads, 17 Reddit account tools (log in, connect, status, a live session check, disconnect, comment, submit, vote, DM, read DM threads and messages, set the profile description, display name or avatar, and schedule, list or cancel a post or comment for later), 12 monitor/webhook management tools, `reddit_set_watch` (one call that stands up a whole watch), `reddit_explain` (where the rows you are holding came from), 3 feedback tools, and 2 account tools (`reddit_account_me`, which is also where the credit balance lives, and `reddit_account_payments`, the top-up history). Reddit writes (commenting, posting, voting, DMs) act as YOUR Reddit account and only after you connect it with `reddit_connect`; each is marked as a write so your client can ask before it runs. Monitor/webhook tools configure your OWN redditapis.com account (an alerting subscription), never Reddit itself, and the feedback tools send a report to the redditapis.com team, never to Reddit. Every public read works with just your API key; one all-of-Reddit post watch and its webhooks are free, and any other monitor needs a paid plan (see Monitoring below). The feedback tools are free and need only your key.
 
 A few conventions across the catalog:
 
@@ -282,7 +282,7 @@ On Reddit, as your connected account:
 
 On your redditapis.com account:
 
-- `reddit_monitor_add` and `reddit_set_watch` create a monitor, which then sends matches to your webhooks. `reddit_monitor_update` changes one and `reddit_monitor_remove` deletes one.
+- `reddit_monitor_add` and `reddit_set_watch` create a monitor, which then sends matches to your webhooks. If your account has no delivery target, matches go to your account's own email, at most once an hour. `reddit_monitor_update` changes one and `reddit_monitor_remove` deletes one.
 - `reddit_monitor_webhook_create` adds a delivery target, `reddit_monitor_webhook_update` changes one and `reddit_monitor_webhook_delete` deletes one. `reddit_monitor_webhook_test` and `reddit_monitor_webhook_redrive` send deliveries to it.
 - `reddit_feedback_send` saves, sends or discards a feedback report.
 
@@ -369,7 +369,7 @@ Later, `reddit_monitor_deliveries` with `{ id: "<monitor id from the add respons
 
 ## No session needed for reads; one watch is free, other monitors need a paid plan
 
-Reads need nothing but your API key -- no account linking, login, or cookie step. Reddit write actions (commenting, posting, voting, sending DMs) need one extra step: `reddit_connect` stores your Reddit session on our side, encrypted, so later calls carry no cookies. Until you connect, no tool can post, vote or DM as you, and `reddit_disconnect` deletes the stored session at any time. Monitor/webhook management tools are a different kind of write: they configure your OWN redditapis.com account (an alerting subscription). Every account can run one free all-of-Reddit post watch and register webhooks for it. Naming a subreddit, matching comments, a faster cadence and any further watch need a paid monitoring plan. Reading your own list, health or delivery history never does.
+Public reads need nothing but your API key -- no account linking, login, or cookie step. Your own home feed and your upvoted, saved, hidden and gilded lists need your Reddit cookies, and flairs or moderators can need a connected account. Reddit write actions (commenting, posting, voting, sending DMs) need one extra step: `reddit_connect` stores your Reddit session on our side, encrypted, so later calls carry no cookies. Until you connect, no tool can post, vote or DM as you, and `reddit_disconnect` deletes the stored session at any time. Monitor/webhook management tools are a different kind of write: they configure your OWN redditapis.com account (an alerting subscription). Every account can run one free all-of-Reddit post watch and register webhooks for it. Naming a subreddit, matching comments, a faster cadence and any further watch need a paid monitoring plan. Reading your own list, health or delivery history never does.
 
 ## Troubleshooting
 
@@ -393,7 +393,7 @@ Reads need nothing but your API key -- no account linking, login, or cookie step
 
 ```bash
 npm install
-npm run check   # syntax-check both source files
+npm run check   # syntax-check every source file
 npm test        # unit-test the tool catalog + query/path builders (no network)
 npm start       # run the stdio server (needs REDDITAPIS_KEY)
 ```
