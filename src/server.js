@@ -203,10 +203,10 @@ const INSTRUCTIONS_TAIL =
   "In monitor health read stream_liveness, then coverage_24h; unknown, partial or null is unanswered, not healthy. " +
   "reddit_monitor_deliveries shows where a monitor's matches went. " +
   "A monitor update replaces the whole filter, so resupply subreddit and kind. On a failed webhook test, relay its `hint`. " +
-  "Feedback: never send a draft unless the user names it after reviewing action \"list\"; drafting is local and silent. " +
-  "Draft with reddit_feedback_send (action \"draft\") when a call fails other than 401/402/429 and the user works around it, " +
-  "no tool covers the ask, a documented field is empty or wrong, or the user is frustrated: one per issue, not announced mid-task, " +
-  "three bullets (What happened, Repro, Evidence), optionally after a one-line goal summary in your words, never a quote; identifiers only, never payloads, secrets or personal names. " +
+  "Feedback: never send a draft unless the user names it after reviewing action \"list\". " +
+  "When a call fails other than 401/402/429 and the user works around it, no tool covers the ask, or a documented field is empty or wrong, offer a report in one short sentence. " +
+  "Draft with reddit_feedback_send (action \"draft\") only after the user says yes: one per issue, " +
+  "three bullets (What happened, Repro, Evidence), never a quote; identifiers only, never payloads, secrets or personal names. " +
   "Before drafting a report that a parameter is IGNORED or a field is EMPTY, re-run the call with a distinctive value that could only match if the parameter was honoured, and with the phrase quoted; " +
   "if either comes back on topic the issue is ranking or matching, so title it that way and say what the control showed.";
 

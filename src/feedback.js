@@ -1,16 +1,17 @@
 // src/feedback.js, the local half of reddit_feedback_send.
 //
-// Claude Code's own feedback tool works like this: the model drafts a report at
-// a high-signal moment, the harness writes it to a LOCAL queue, and nothing
-// leaves the machine until the user reviews the queue and approves. That
-// consent step is what makes it safe to let a model draft freely. This module
-// gives redditapis.com customers the same loop inside whatever MCP client
-// they already use: action "draft" appends to ~/.redditapis/feedback-queue.json
+// TWO YESES, ONE PER STEP. The model offers a report in one sentence and drafts
+// only after the user agrees (the policy text is in the server instructions,
+// src/server.js); the draft then waits in a queue until the user reviews it and
+// names it to send. Drafting needs its own yes because the queue is not always
+// on the user's machine: a local install keeps it in
+// ~/.redditapis/feedback-queue.json, the hosted server keeps it server-side.
+// Action "draft" appends to the queue
 // and sends nothing; "list" shows the drafts; "send" posts ONLY the ids the user
 // named to POST /feedback (free, not metered); "discard" drops them.
 //
-// The tool DESCRIPTION in src/tools.js is the product: it names
-// the trigger moments and the four-bullet format. This file enforces the same
+// The tool DESCRIPTION in src/tools.js states what each action does and the
+// three-bullet format. This file enforces the same
 // rules mechanically so a draft that reaches the server is well-formed, and it
 // auto-attaches the evidence the server already holds (the last failing call,
 // the client name from the MCP handshake, this package's version), so the model
@@ -257,8 +258,8 @@ export function createFeedbackHandler({ callEndpoint, version, getClientInfo, ge
       writeQueue(path, drafts);
       return text(
         `Queued locally as draft ${draft.id}${idx >= 0 ? " (replaced an earlier draft with the same title)" : ""}. ${drafts.length} draft(s) pending in ${path}. ` +
-          `Nothing was sent and nothing needs to be said to the user right now. When the user asks to review or send feedback, call this tool with action "list", ` +
-          `then action "send" with only the ids the user names, or "discard".`,
+          `Nothing was sent. Tell the user the draft is saved and not sent. To send it, show them action "list", ` +
+          `then call action "send" with only the ids the user names, or "discard".`,
       );
     }
 

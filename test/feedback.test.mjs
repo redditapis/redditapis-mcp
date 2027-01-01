@@ -43,6 +43,7 @@ check("default queue path is under ~/.redditapis", /\.redditapis\/feedback-queue
   const r = await tool({ type: "bug", title: "post_comments 502 on deleted post", details: "- What happened: 502\n- Repro: x\n- Evidence: y", area: "posts/comments" });
   check("draft is not an error", !r.isError, txt(r));
   check("draft says nothing was sent", /Nothing was sent/.test(txt(r)));
+  check("draft reply has the model tell the user", /Tell the user the draft is saved and not sent/.test(txt(r)) && !/nothing needs to be said/.test(txt(r)));
   check("draft made no network call", calls.length === 0);
   const q = queue();
   check("one draft on disk", q.length === 1);

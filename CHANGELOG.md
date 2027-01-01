@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.23.1 (2027-01-01)
+
+- Feedback asks first. The server instructions used to let the model draft a report without saying so; it now offers one in a short sentence and drafts only after the user says yes. Sending still needs the user to name the draft. A user's frustration is no longer a reason to draft, and a draft no longer takes a summary of the user's goal.
+- `reddit_feedback_send`: the description says where drafts are kept (on the same machine for a local install, server-side for the hosted server), and the reply to a draft asks the model to say it was saved and not sent.
+- `reddit_vote` and `reddit_monitor_webhook_update` now carry `destructiveHint: true`: each replaces a value that was there.
+- README: a section naming every tool that writes and what costs money.
+
 ## 0.23.0 (2026-12-25)
 
 One tool takes a second input and two descriptions are corrected (76 tools).

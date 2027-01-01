@@ -8,7 +8,7 @@ redditapis-mcp is the official MCP server for RedditAPIs, built for developers a
 
 Install: `npx -y redditapis-mcp@latest` with `REDDITAPIS_KEY` from https://www.redditapis.com
 
-Hosted, sign in instead of pasting a key (Claude Code): `claude mcp add --transport http reddit https://api.redditapis.com/mcp` (carries every tool except the 6 that take your own Reddit cookies: reddit_connect and the five account readers)
+Hosted, sign in instead of pasting a key (Claude Code): `claude mcp add --transport http reddit https://api.redditapis.com/mcp` (carries every tool except the 7 that take your own Reddit login or cookies: reddit_login, reddit_connect and the five account readers)
 
 Website: https://www.redditapis.com/mcp
 
@@ -256,15 +256,39 @@ The bodies are documentation and name the calls they are recipes for, which is t
 
 ### Feedback: tell the team what broke, after you review the draft
 
-Modelled on Claude Code's own feedback tool. When a call fails in a way that is not your key, credits or a rate limit, when you ask for something no tool covers, or when a result is plainly wrong, the model can **draft** a report into a local queue (`~/.redditapis/feedback-queue.json`, at most 10 drafts, override the directory with `REDDITAPIS_FEEDBACK_DIR`). Nothing is sent until you ask to review the queue and name the drafts to send. Each report carries the last failing call's endpoint, status and request id, your client name and this package's version, so the team can act on it without a follow-up. Use `reddit_feedback_get` with the returned server id to see whether it was triaged, shipped or declined. Both tools are free.
+When a call fails in a way that is not your key, credits or a rate limit, when you ask for something no tool covers, or when a result is plainly wrong, the model offers to report it and **drafts** the report only after you say yes. Drafts wait in a queue of at most 10: on a local install, a file on your machine (`~/.redditapis/feedback-queue.json`, override the directory with `REDDITAPIS_FEEDBACK_DIR`); on the hosted server, server-side and separate for each caller. Nothing is sent until you ask to review the queue and name the drafts to send. Each report carries the last failing call's endpoint, status and request id, your client name and this package's version, so the team can act on it without a follow-up. Use `reddit_feedback_get` with the returned server id to see whether it was triaged, shipped or declined. Both tools are free.
 
 | Tool | Endpoint | What it does |
 |------|----------|--------------|
-| `reddit_feedback_send` | `POST /feedback` | `action: "draft"` (default) queues a report locally and sends nothing; `"list"` shows the queue; `"send"` posts only the drafts you name; `"discard"` drops them. |
+| `reddit_feedback_send` | `POST /feedback` | `action: "draft"` (default) saves a report to the draft queue and sends nothing; `"list"` shows the queue; `"send"` posts only the drafts you name; `"discard"` drops them. |
 | `reddit_explain` | none (in-process) | Provenance for the rows already fetched in this session: per completed call, the tool, the endpoint, when the response arrived, how old that copy now is, the upstream request id and the response size. The read path holds no response cache, so the age is the age of your copy, not of a stored row. |
 | `reddit_account_me` | `GET /account/me` | How much credit this key has left, before spending any. Free, never metered. |
 | `reddit_account_payments` | `GET /account/payments` | Every top-up on this key: amount, credits added, status and date, newest first. Free, never metered. |
 | `reddit_feedback_get` | `GET /feedback/{id}` | Read a sent report's status (`new`, `triaged`, `shipped`, `declined`) and the team's response. |
+
+## What this server can change, and what costs money
+
+This server is not read only. These tools write, and each is marked as a write so your client can ask you before it runs.
+
+On Reddit, as your connected account:
+
+- `reddit_comment` posts a public comment.
+- `reddit_submit` publishes a public post.
+- `reddit_vote` upvotes, downvotes or clears your vote.
+- `reddit_dm` sends a private message to another person.
+- `reddit_scheduled_create` schedules a post or comment, which then publishes on its own at the time you set. `reddit_scheduled_cancel` cancels one that has not run.
+- `reddit_profile_description`, `reddit_profile_display_name` and `reddit_profile_avatar` replace your profile text, display name, avatar or banner.
+- `reddit_login` logs in to Reddit and returns the session cookies. `reddit_connect` stores your session, `reddit_session_check` checks it and marks a signed-out one dead, and `reddit_disconnect` deletes it. The hosted server does not list `reddit_login` or `reddit_connect`.
+
+On your redditapis.com account:
+
+- `reddit_monitor_add` and `reddit_set_watch` create a monitor, which then sends matches to your webhooks. `reddit_monitor_update` changes one and `reddit_monitor_remove` deletes one.
+- `reddit_monitor_webhook_create` adds a delivery target, `reddit_monitor_webhook_update` changes one and `reddit_monitor_webhook_delete` deletes one. `reddit_monitor_webhook_test` and `reddit_monitor_webhook_redrive` send deliveries to it.
+- `reddit_feedback_send` saves, sends or discards a feedback report.
+
+**Cost.** No tool buys anything or moves money; billed calls draw on your redditapis.com balance or read plan. Every Reddit read is billed per call, including `reddit_dm_threads` and `reddit_dm_messages`. So are `reddit_login`, `reddit_comment`, `reddit_submit`, `reddit_vote`, `reddit_dm` and the three profile tools. `reddit_scheduled_create` is billed when the scheduled run succeeds. The other tools have no per-call charge, though most monitors need a paid monitoring plan. Prices: [redditapis.com/pricing](https://www.redditapis.com/pricing).
+
+**Feedback asks first.** Your agent offers to report a problem and drafts it only after you say yes, and only the drafts you then name are sent to the redditapis.com team: the type, title and details you reviewed, the area if given, the failing tool, endpoint, status and request id, your client's name and this package's version.
 
 ## Usage examples
 

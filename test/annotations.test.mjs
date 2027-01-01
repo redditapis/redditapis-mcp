@@ -90,6 +90,16 @@ const byName = Object.fromEntries(tools.map((t) => [t.name, t]));
   ok("spot checks: 3 reads (2 Reddit, 1 own account) and 3 writes (1 additive, 2 destructive) carry the expected hints");
 }
 
+// 4b. the directory checklist: names of 64 characters or fewer, and a write
+// that replaces a value that was there is destructive
+{
+  for (const t of tools) assert.ok(t.name.length <= 64, `${t.name}: name is over 64 characters`);
+  for (const name of ["reddit_vote", "reddit_monitor_webhook_update", "reddit_monitor_update", "reddit_profile_description"]) {
+    assert.equal(byName[name].annotations.destructiveHint, true, `${name} replaces a value, so destructiveHint must be true`);
+  }
+  ok("tool names fit 64 characters; writes that replace a value are marked destructive");
+}
+
 // 5. red tests: the audit must catch each planted defect class
 {
   const good = byName.reddit_search;
