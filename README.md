@@ -14,7 +14,7 @@ Website: https://www.redditapis.com/mcp
 
 ## Quick start
 
-No install needed. Run with `npx`. You need one thing: an API key from **[redditapis.com](https://www.redditapis.com)**. Reads work with just that key, so there is no account login or session step to set up. Monitor/webhook management additionally requires an active monitoring plan (monitoring has no free tier).
+No install needed. Run with `npx`. You need one thing: an API key from **[redditapis.com](https://www.redditapis.com)**. Reads work with just that key, so there is no account login or session step to set up. Every account can also run one free all-of-Reddit post watch and register a webhook for it; any other monitor needs a paid monitoring plan.
 
 ## Setup
 
@@ -98,13 +98,13 @@ claude mcp add reddit --env REDDITAPIS_KEY=YOUR_API_KEY -- npx -y redditapis-mcp
 | `REDDITAPIS_KEY` | Yes | (none) | API key from [redditapis.com](https://www.redditapis.com). `REDDIT_APIS_KEY` is accepted as an alias. |
 | `REDDITAPIS_BASE_URL` | No | `https://api.redditapis.com` | Override the API host. |
 | `REDDITAPIS_TIMEOUT_MS` | No | `30000` | Per-request timeout in milliseconds. |
-| `REDDITAPIS_FEEDBACK_DIR` | No | `~/.redditapis` | Where `reddit_feedback_send` keeps its local draft queue (`feedback-queue.json`). |
+| `REDDITAPIS_FEEDBACK_DIR` | No | `~/.redditapis` | Where `reddit_feedback_send` keeps its draft queue (`feedback-queue.json`) on a local install. |
 
 Authentication is a Bearer token: the server sends `Authorization: Bearer <REDDITAPIS_KEY>` on every request.
 
 ## Tools
 
-76 tools and 3 playbook resources: 40 Reddit reads, 17 Reddit account tools (log in, connect, status, a live session check, disconnect, comment, submit, vote, DM, read DM threads and messages, set the profile description, display name or avatar, and schedule, list or cancel a post or comment for later), 12 monitor/webhook management tools, `reddit_set_watch` (one call that stands up a whole watch), `reddit_explain` (where the rows you are holding came from), 3 feedback tools, and 2 account tools (`reddit_account_me`, which is also where the credit balance lives, and `reddit_account_payments`, the top-up history). Reddit writes (commenting, posting, voting, DMs) act as YOUR Reddit account and only after you connect it with `reddit_connect`; each is marked as a write so your client asks before it runs. Monitor/webhook tools configure your OWN redditapis.com account (an alerting subscription), never Reddit itself, and the feedback tools send a report to the redditapis.com team, never to Reddit. Every read works with just your API key; the 6 monitor/webhook writes additionally need an active monitoring plan (see Monitoring below). The feedback tools are free and need only your key.
+76 tools and 3 playbook resources: 40 Reddit reads, 17 Reddit account tools (log in, connect, status, a live session check, disconnect, comment, submit, vote, DM, read DM threads and messages, set the profile description, display name or avatar, and schedule, list or cancel a post or comment for later), 12 monitor/webhook management tools, `reddit_set_watch` (one call that stands up a whole watch), `reddit_explain` (where the rows you are holding came from), 3 feedback tools, and 2 account tools (`reddit_account_me`, which is also where the credit balance lives, and `reddit_account_payments`, the top-up history). Reddit writes (commenting, posting, voting, DMs) act as YOUR Reddit account and only after you connect it with `reddit_connect`; each is marked as a write so your client can ask before it runs. Monitor/webhook tools configure your OWN redditapis.com account (an alerting subscription), never Reddit itself, and the feedback tools send a report to the redditapis.com team, never to Reddit. Every read works with just your API key; one all-of-Reddit post watch and its webhooks are free, and any other monitor needs a paid plan (see Monitoring below). The feedback tools are free and need only your key.
 
 A few conventions across the catalog:
 
@@ -232,7 +232,7 @@ The bodies are documentation and name the calls they are recipes for, which is t
 
 ### Your Reddit account: connect once, then comment, post, vote, DM and schedule
 
-`reddit_connect` stores your Reddit session on our side, encrypted (AES-256-GCM, the key held only by the API), against this API key's account, after checking it with Reddit. Every write after that sends no cookies, so they never sit in your agent's tool calls or transcript. Each write acts publicly as you, so it is marked as a write and your client asks before it runs. Connecting, status and disconnecting are free.
+`reddit_connect` stores your Reddit session on our side, encrypted (AES-256-GCM, the key held only by the API), against this API key's account, after checking it with Reddit. Every write after that sends no cookies, so they never sit in your agent's tool calls or transcript. Each write acts publicly as you, so it is marked as a write and your client can ask before it runs. Connecting, status and disconnecting are free.
 
 | Tool | Endpoint | What it does |
 |------|----------|--------------|
@@ -256,7 +256,7 @@ The bodies are documentation and name the calls they are recipes for, which is t
 
 ### Feedback: tell the team what broke, after you review the draft
 
-When a call fails in a way that is not your key, credits or a rate limit, when you ask for something no tool covers, or when a result is plainly wrong, the model offers to report it and **drafts** the report only after you say yes. Drafts wait in a queue of at most 10: on a local install, a file on your machine (`~/.redditapis/feedback-queue.json`, override the directory with `REDDITAPIS_FEEDBACK_DIR`); on the hosted server, server-side and separate for each caller. Nothing is sent until you ask to review the queue and name the drafts to send. Each report carries the last failing call's endpoint, status and request id, your client name and this package's version, so the team can act on it without a follow-up. Use `reddit_feedback_get` with the returned server id to see whether it was triaged, shipped or declined. Both tools are free.
+When a call fails in a way that is not your key, credits or a rate limit, when you ask for something no tool covers, or when a result is plainly wrong, the model offers to report it and **drafts** the report only after you say yes. Drafts wait in a queue of at most 10: on a local install, a file on your machine (`~/.redditapis/feedback-queue.json`, override the directory with `REDDITAPIS_FEEDBACK_DIR`); on the hosted server, server-side and separate for each caller. Nothing is sent until you review the queue and name the drafts to send. `action: "list"` shows each draft in full, exactly as it will be sent: `type`, `title`, every line of `details`, `area` if given, `client` and `evidence`. The evidence fields are `tool`, `endpoint`, `status` and `request_id` of the last failing call, `mcp_version` (this package's version) and `client` (your client's name and version), plus any other identifier the agent added. Use `reddit_feedback_get` with the returned server id to see whether it was triaged, shipped or declined. Both tools are free.
 
 | Tool | Endpoint | What it does |
 |------|----------|--------------|
@@ -288,7 +288,7 @@ On your redditapis.com account:
 
 **Cost.** No tool buys anything or moves money; billed calls draw on your redditapis.com balance or read plan. Every Reddit read is billed per call, including `reddit_dm_threads` and `reddit_dm_messages`. So are `reddit_login`, `reddit_comment`, `reddit_submit`, `reddit_vote`, `reddit_dm` and the three profile tools. `reddit_scheduled_create` is billed when the scheduled run succeeds. The other tools have no per-call charge, though most monitors need a paid monitoring plan. Prices: [redditapis.com/pricing](https://www.redditapis.com/pricing).
 
-**Feedback asks first.** Your agent offers to report a problem and drafts it only after you say yes, and only the drafts you then name are sent to the redditapis.com team: the type, title and details you reviewed, the area if given, the failing tool, endpoint, status and request id, your client's name and this package's version.
+**Feedback asks first.** Your agent offers to report a problem and drafts it only after you say yes, and only the drafts you then name are sent to the redditapis.com team. `action: "list"` shows the full report first, exactly as it will be sent: type, title, details, area, client name and the evidence (`tool`, `endpoint`, `status`, `request_id`, `mcp_version`, `client` and any other identifier the agent added).
 
 ## Usage examples
 
@@ -367,15 +367,15 @@ q: "my product name"
 
 Later, `reddit_monitor_deliveries` with `{ id: "<monitor id from the add response>" }` returns the actual matching posts sent so far, or `reddit_monitor_health` for just the counts.
 
-## No session needed for reads; monitor/webhook writes need an active plan
+## No session needed for reads; one watch is free, other monitors need a paid plan
 
-Reads need nothing but your API key -- no account linking, login, or cookie step. Reddit write actions (commenting, posting, voting, sending DMs) need one extra step: `reddit_connect` stores your Reddit session on our side, encrypted, so later calls carry no cookies. Until you connect, no tool can post, vote or DM as you, and `reddit_disconnect` deletes the stored session at any time. Monitor/webhook management tools are a different kind of write: they configure your OWN redditapis.com account (an alerting subscription) and require an active monitoring plan for anything that creates or changes state (`reddit_monitor_add`/`update`/`remove`, `reddit_monitor_webhook_create`/`test`/`delete`); reading your own list, health, or delivery history never does.
+Reads need nothing but your API key -- no account linking, login, or cookie step. Reddit write actions (commenting, posting, voting, sending DMs) need one extra step: `reddit_connect` stores your Reddit session on our side, encrypted, so later calls carry no cookies. Until you connect, no tool can post, vote or DM as you, and `reddit_disconnect` deletes the stored session at any time. Monitor/webhook management tools are a different kind of write: they configure your OWN redditapis.com account (an alerting subscription). Every account can run one free all-of-Reddit post watch and register webhooks for it. Naming a subreddit, matching comments, a faster cadence and any further watch need a paid monitoring plan. Reading your own list, health or delivery history never does.
 
 ## Troubleshooting
 
 **`HTTP 401 (invalid or missing API key)`** Check that `REDDITAPIS_KEY` is set correctly in your MCP client config and matches the key from [redditapis.com](https://www.redditapis.com).
 
-**`HTTP 402 (insufficient credits)`** Top up your account at [redditapis.com](https://www.redditapis.com). For a monitor/webhook write specifically, a 402 body of `subscription_required` means there is no active monitoring plan (monitoring has no free tier); `monitor_slots_exhausted` means the plan's monitor slot limit is already in use -- `reddit_monitor_list`'s `slots` field shows used vs total.
+**`HTTP 402 (insufficient credits)`** Top up your account at [redditapis.com](https://www.redditapis.com). For a monitor/webhook write specifically, a 402 is about your monitoring plan, not your credits: `subreddit_scope_requires_paid_plan` means the free watch cannot name a subreddit, `subscription_required` means the API recognises no monitoring entitlement on the account, and `monitor_slots_exhausted` means every monitor slot (one on the free watch) is already in use -- `reddit_monitor_list`'s `slots` field shows used vs total.
 
 **`HTTP 403 (access forbidden)`** The subreddit or user may be private, banned, or quarantined, or your plan may not include this endpoint.
 
@@ -407,9 +407,9 @@ npm start       # run the stdio server (needs REDDITAPIS_KEY)
 
 **Do I need a Reddit developer app?** No. One RedditAPIs key covers every read, with no Reddit developer app to register.
 
-**What does it cost?** $0.0015 per read pay as you go, or a monthly read plan from $19 for 30,000 reads; every account gets 1,000 free reads a month, plus $0.50 of free credit at signup and no card. Monitors need a monitoring plan, which has no free tier.
+**What does it cost?** $0.0015 per read pay as you go, or a monthly read plan from $19 for 30,000 reads; every account gets 1,000 free reads a month, plus $0.50 of free credit at signup and no card. One all-of-Reddit post watch is free; any other monitor needs a paid monitoring plan.
 
-**Can it post, comment or vote?** Yes, after you connect your Reddit account once with `reddit_connect` (your session is stored encrypted on our side and never travels in later calls). `reddit_comment`, `reddit_submit`, `reddit_vote` and `reddit_dm` then act as that account, and each is marked as a write so your client asks before it runs. `reddit_disconnect` deletes the stored session. Of the other tools, the 12 monitor/webhook tools manage your OWN redditapis.com monitors and webhooks (a write, but never a write to Reddit itself), `reddit_set_watch` sets up a whole watch in one call, `reddit_explain` says where the rows you hold came from, the 3 feedback tools send or read a report to the redditapis.com team, and `reddit_account_me` and `reddit_account_payments` read your own balance, plan and top-up history.
+**Can it post, comment or vote?** Yes, after you connect your Reddit account once with `reddit_connect` (your session is stored encrypted on our side and never travels in later calls). `reddit_comment`, `reddit_submit`, `reddit_vote` and `reddit_dm` then act as that account, and each is marked as a write so your client can ask before it runs. `reddit_disconnect` deletes the stored session. Of the other tools, the 12 monitor/webhook tools manage your OWN redditapis.com monitors and webhooks (a write, but never a write to Reddit itself), `reddit_set_watch` sets up a whole watch in one call, `reddit_explain` says where the rows you hold came from, the 3 feedback tools send or read a report to the redditapis.com team, and `reddit_account_me` and `reddit_account_payments` read your own balance, plan and top-up history.
 
 **Which clients are supported?** Claude Desktop, Claude Code, Cursor, Windsurf, and VS Code (Copilot agent mode), or any Model Context Protocol client.
 

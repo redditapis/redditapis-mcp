@@ -412,7 +412,7 @@ export function createServer({
         const feedbackHint =
           res.status === 401 || res.status === 402 || res.status === 404 || res.status === 409 || res.status === 429
             ? ""
-            : " If this blocked the user's task and looks like a defect or a missing capability, draft a report with reddit_feedback_send (queued locally until the user reviews it).";
+            : " If this blocked the user's task and looks like a defect or a missing capability, offer in one short sentence to report it. Draft with reddit_feedback_send only after the user says yes.";
         const pw = classifyPaywall(res.status, body);
         if (pw) {
           return paywallResult(pw.kind, `HTTP ${res.status}: ${body.slice(0, 1200)}`, pw.topUpUrl ? { action_url: pw.topUpUrl } : {});

@@ -957,7 +957,7 @@ export const TOOLS = [
     method: "POST",
     write: true,
     description:
-      "Registers a delivery target for monitors to send matches to. Requires an active monitoring plan (a webhook with no plan could not receive anything). Returns the webhook with its signing `secret` SHOWN ONCE: the webhook list does not return it again. HTTPS only; the URL is re-validated (including a fresh DNS check) at every delivery, not just at creation.",
+      "Registers a delivery target for monitors to send matches to. Needs no paid plan: an account's free all-of-Reddit watch delivers to a webhook the same way a paid watch does. Returns the webhook with its signing `secret` SHOWN ONCE: the webhook list does not return it again. HTTPS only; the URL is re-validated (including a fresh DNS check) at every delivery, not just at creation.",
     shape: {
       url: z.string().url().describe("HTTPS URL that receives matches. Accepted: a publicly reachable HTTPS URL with no embedded credentials and no loopback, private or link-local address."),
       kind: z.enum(["webhook", "slack", "discord", "email"]).optional().describe(
@@ -1029,10 +1029,10 @@ export const TOOLS = [
     local: "feedback",
     localArgs: ["action", "ids"],
     description:
-      "Reports a product problem or gap in redditapis.com to its team, in two steps, each taken after the person using the server agrees: a draft, then a send. action \"draft\" (the default) saves a report to the draft queue this server keeps (a file on the same machine for a local install, server-side for the hosted server) and sends nothing to the team. action \"list\" returns the pending drafts with their ids. action \"send\" posts the named draft ids to POST /feedback (free, not metered) and returns a server id per report. action \"discard\" drops the named drafts. The queue holds at most 10 drafts; a draft past that is refused. A draft takes `type`, a one-line `title` (at most 120 characters), `details` (at most 8000 characters) and optional `area` and `evidence`; evidence keys left out (tool, endpoint, HTTP status, request id) are filled from the last failing call in this session, and the MCP version and client name are attached to every report.",
+      "Reports a product problem or gap in redditapis.com to its team, in two steps, each taken after the person using the server agrees: a draft, then a send. action \"draft\" (the default) saves a report to the draft queue this server keeps (a file on the same machine for a local install, server-side for the hosted server) and sends nothing to the team. action \"list\" returns each pending draft with its id and the full report a send posts. action \"send\" posts the named drafts to POST /feedback (free, not metered) and returns a server id per report. action \"discard\" drops the named drafts. The queue holds at most 10 drafts; a draft past that is refused. A draft takes `type`, a one-line `title` (at most 120 characters), `details` (at most 8000 characters) and optional `area` and `evidence`; evidence keys left out (tool, endpoint, HTTP status, request id) are filled from the last failing call in this session, and the MCP version and client name are attached to every report.",
     shape: {
       action: z.enum(["draft", "list", "send", "discard"]).optional().describe(
-        "\"draft\" (default) saves a new report to the draft queue and sends nothing to the team. \"list\" returns the pending drafts with their ids. \"send\" posts the drafts named in `ids` to redditapis.com. \"discard\" drops the drafts named in `ids`.",
+        "\"draft\" (default) saves a new report to the draft queue and sends nothing to the team. \"list\" returns each pending draft with its id and the full report a send posts. \"send\" posts the drafts named in `ids` to redditapis.com. \"discard\" drops the drafts named in `ids`.",
       ),
       type: z.enum(["bug", "idea", "missing_capability"]).optional().describe(
         "Required for a draft. \"bug\": a tool or endpoint misbehaved. \"idea\": a change that would have made the task easier. \"missing_capability\": a needed capability that no tool provides.",
@@ -1058,7 +1058,7 @@ export const TOOLS = [
     name: "reddit_feedback_list",
     path: "/feedback",
     description:
-      "Lists the feedback reports this account has sent, newest first, with each one's current status. The server id is returned only once, when a report is sent, so this listing is how a report whose id was not kept is found again; it also shows whether a report landed and whether the team has acted on it. Optional filters by status or type; paging uses the cursor from a previous response. Free per call, not metered. Returns {feedback: [...], count, limit, next_cursor}; pages continue while next_cursor is non-null, and an account that has filed nothing gets an empty list and a 200, not an error. It lists SENT reports on the server, which differ from the unsent local drafts on this machine.",
+      "Lists the feedback reports this account has sent, newest first, with each one's current status. The server id is returned only once, when a report is sent, so this listing is how a report whose id was not kept is found again; it also shows whether a report landed and whether the team has acted on it. Optional filters by status or type; paging uses the cursor from a previous response. Free per call, not metered. Returns {feedback: [...], count, limit, next_cursor}; pages continue while next_cursor is non-null, and an account that has filed nothing gets an empty list and a 200, not an error. It lists SENT reports only; drafts not sent yet stay in the draft queue and are not listed here.",
     shape: {
       status: z.enum(["new", "triaged", "shipped", "declined"]).optional().describe(
         "Optional. Restricts the list to reports in this state; absent, every state.",
@@ -1421,7 +1421,7 @@ export const TOOLS = [
       "Returns the status of a feedback report this account sent earlier, by its server id: status new, triaged, shipped or declined, the team's response text if any, and updated_at, which moves only when the team acts on it. Free per call. 404 if the id is not on this account.",
     shape: {
       id: z.string().min(1).describe(
-        "The server id of a sent report (a UUID), as returned when the report was sent. Not a local draft id.",
+        "The server id of a sent report (a UUID), as returned when the report was sent. Not a draft id.",
       ),
     },
   },

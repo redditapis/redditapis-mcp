@@ -125,10 +125,16 @@ export function sameFailure(last, resolvedPath, method) {
 
 const text = (t, isError = false) => ({ isError, content: [{ type: "text", text: t }] });
 
-function summarize(d) {
-  const first = d.details.split("\n")[0].slice(0, 140);
-  return `${d.id}  [${d.type}] ${d.title}${d.area ? ` (${d.area})` : ""}  drafted ${d.ts}\n    ${first}`;
+/** The body POST /feedback receives for a draft. "list" prints this same object
+ * and "send" posts it, so the user reviews exactly what leaves: every line of
+ * the details and every evidence field, never a summary. */
+export function reportBody(d) {
+  const body = { type: d.type, title: d.title, details: d.details, evidence: d.evidence, client: d.client };
+  if (d.area) body.area = d.area;
+  return body;
 }
+
+const showDraft = (d) => `${d.id}  drafted ${d.ts}\n${JSON.stringify(reportBody(d), null, 2)}`;
 
 /**
  * @param {object} deps
@@ -186,9 +192,7 @@ export function createFeedbackHandler({ callEndpoint, version, getClientInfo, ge
     const sentIds = [];
     const stuck = [];
     for (const d of picked.drafts) {
-      const body = { type: d.type, title: d.title, details: d.details, evidence: d.evidence, client: d.client };
-      if (d.area) body.area = d.area;
-      const res = await callEndpoint("/feedback", body, "POST");
+      const res = await callEndpoint("/feedback", reportBody(d), "POST");
       const out = res?.content?.[0]?.text ?? "";
       if (res?.isError) {
         failed.push(`${d.id}: ${out.slice(0, 300)}`);
@@ -214,7 +218,7 @@ export function createFeedbackHandler({ callEndpoint, version, getClientInfo, ge
     const lines = [];
     if (sent.length) lines.push(`Sent ${sent.length} report(s) to redditapis.com (free, not metered):\n  ${sent.join("\n  ")}\nCheck one later with reddit_feedback_get using the server id.`);
     if (failed.length) lines.push(`${failed.length} draft(s) stayed in the queue because the send failed:\n  ${failed.join("\n  ")}`);
-    if (stuck.length) lines.push(`${stuck.length} report(s) WERE posted but the local draft could not be removed (the queue was locked). Do not send these ids again; remove them with action "discard":\n  ${stuck.join("\n  ")}`);
+    if (stuck.length) lines.push(`${stuck.length} report(s) WERE posted but the draft could not be removed (the queue was locked). Do not send these ids again; remove them with action "discard":\n  ${stuck.join("\n  ")}`);
     lines.push(`${remaining} draft(s) still pending.`);
     return text(lines.join("\n\n"), sent.length === 0);
   }
@@ -251,13 +255,13 @@ export function createFeedbackHandler({ callEndpoint, version, getClientInfo, ge
         drafts[idx] = draft;
       } else {
         if (drafts.length >= QUEUE_CAP) {
-          return text(`The local feedback queue already holds ${QUEUE_CAP} drafts. Ask the user to review them (action "list", then "send" or "discard") before drafting more.`, true);
+          return text(`The feedback draft queue already holds ${QUEUE_CAP} drafts. Ask the user to review them (action "list", then "send" or "discard") before drafting more.`, true);
         }
         drafts.push(draft);
       }
       writeQueue(path, drafts);
       return text(
-        `Queued locally as draft ${draft.id}${idx >= 0 ? " (replaced an earlier draft with the same title)" : ""}. ${drafts.length} draft(s) pending in ${path}. ` +
+        `Saved as draft ${draft.id}${idx >= 0 ? " (replaced an earlier draft with the same title)" : ""}. ${drafts.length} draft(s) pending in the queue this server keeps (${path}). ` +
           `Nothing was sent. Tell the user the draft is saved and not sent. To send it, show them action "list", ` +
           `then call action "send" with only the ids the user names, or "discard".`,
       );
@@ -268,8 +272,8 @@ export function createFeedbackHandler({ callEndpoint, version, getClientInfo, ge
     if (action === "list") {
       if (drafts.length === 0) return text(`No feedback drafts pending (${path}).`);
       return text(
-        `${drafts.length} feedback draft(s) pending in ${path}. Show these to the user and send only the ids they name:\n\n` +
-          drafts.map(summarize).join("\n"),
+        `${drafts.length} feedback draft(s) pending in the queue this server keeps (${path}). Each block below is the full report a send posts. Show them to the user in full and send only the ids they name:\n\n` +
+          drafts.map(showDraft).join("\n\n"),
       );
     }
 

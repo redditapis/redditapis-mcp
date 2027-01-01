@@ -3,9 +3,12 @@
 ## 0.23.1 (2027-01-01)
 
 - Feedback asks first. The server instructions used to let the model draft a report without saying so; it now offers one in a short sentence and drafts only after the user says yes. Sending still needs the user to name the draft. A user's frustration is no longer a reason to draft, and a draft no longer takes a summary of the user's goal.
-- `reddit_feedback_send`: the description says where drafts are kept (on the same machine for a local install, server-side for the hosted server), and the reply to a draft asks the model to say it was saved and not sent.
+- `reddit_feedback_send`: the description says where drafts are kept (on the same machine for a local install, server-side for the hosted server), and no reply calls a hosted draft local. The reply to a draft asks the model to say it was saved and not sent.
+- `reddit_feedback_send` `action: "list"` shows each draft in full, exactly as a send posts it: every line of the details and every evidence field. It used to show only the first line.
+- The message on a failed call offers a report and waits for a yes, like the server instructions. It used to tell the model to draft one.
+- `reddit_monitor_webhook_create` no longer says it needs a monitoring plan: every account has one free all-of-Reddit post watch, and it delivers to a webhook. The README now says the same everywhere.
 - Every tool that writes now carries `destructiveHint: true`, so a client can ask first. New in this version: `reddit_comment`, `reddit_submit`, `reddit_dm`, `reddit_vote`, `reddit_scheduled_create`, `reddit_login`, `reddit_set_watch`, `reddit_monitor_add`, and `reddit_monitor_webhook_create`, `_update`, `_test` and `_redrive`. The one exception is `reddit_session_check`, which removes nothing you own.
-- README: a section naming every tool that writes and what costs money, and an FAQ answer that says what the local package and the hosted server each keep.
+- README: a section naming every tool that writes and what costs money, wording that the client can ask (not that it always does) before a write, and an FAQ answer that says what the local package and the hosted server each keep.
 
 ## 0.23.0 (2026-12-25)
 

@@ -253,7 +253,7 @@ check("default queue path is under ~/.redditapis", /\.redditapis\/feedback-queue
   await new Promise((r) => setTimeout(r, 2000));
   const b = spawn(process.execPath, ["--input-type=module", "-e", drafter, dirL]);
   const [ra, rb] = await Promise.all([wait(a), wait(b)]);
-  check("B's draft was accepted while A was mid-send", rb.code === 0 && /Queued locally/.test(rb.out), rb.out.slice(0, 120));
+  check("B's draft was accepted while A was mid-send", rb.code === 0 && /Saved as draft/.test(rb.out), rb.out.slice(0, 120));
   check("A's send completed", ra.code === 0 && /Sent 1/.test(ra.out), ra.out.slice(0, 160));
   const titles = JSON.parse(readFileSync(join(dirL, "feedback-queue.json"), "utf8")).drafts.map((d) => d.title);
   check("B's draft survives A's slow send and A's posted draft is gone", titles.length === 1 && titles[0] === "B-during", titles.join(","));
