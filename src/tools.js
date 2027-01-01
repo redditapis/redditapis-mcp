@@ -1050,7 +1050,7 @@ export const TOOLS = [
         "Optional identifiers, {tool, endpoint, status, request_id}, at most 4096 bytes serialized. Keys left out are filled from the last failing call in this session; mcp_version and client are attached to every report.",
       ),
       ids: z.array(z.string()).optional().describe(
-        "For action \"send\" or \"discard\": the draft ids to act on, as returned by action \"list\".",
+        "For action \"send\" or \"discard\": the draft ids to act on, as returned by action \"list\". An id changes when any part of its draft changes, so an old id is refused.",
       ),
     },
   },

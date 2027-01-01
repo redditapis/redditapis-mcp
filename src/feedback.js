@@ -46,10 +46,13 @@ function isDraft(d) {
     && typeof d.title === "string" && typeof d.details === "string";
 }
 
+// The id is worked out from the content on every read, never trusted from the
+// file, so a draft edited in the file, or saved by an older version whose ids
+// named only the title, cannot be sent under an id that was approved before.
 export function readQueue(path) {
   try {
     const parsed = JSON.parse(readFileSync(path, "utf8"));
-    return Array.isArray(parsed?.drafts) ? parsed.drafts.filter(isDraft) : [];
+    return Array.isArray(parsed?.drafts) ? parsed.drafts.filter(isDraft).map((d) => ({ ...d, id: draftId(d) })) : [];
   } catch {
     return [];
   }
@@ -94,10 +97,14 @@ async function withLock(path, fn) {
   }
 }
 
-/** Stable per-issue id: the same type + title redrafted replaces itself. */
-export function draftId(type, title) {
-  return createHash("sha256").update(`${type}\n${title.trim().toLowerCase()}`).digest("hex").slice(0, 8);
+/** The id is a hash of the whole report a send posts, so an id the user approved
+ * can only ever name the text they saw: change any sent field and the id changes. */
+export function draftId(d) {
+  return createHash("sha256").update(JSON.stringify(reportBody(d))).digest("hex").slice(0, 12);
 }
+
+/** One draft per issue: the same type + title redrafted replaces the old draft. */
+const sameIssue = (a, b) => a.type === b.type && a.title.trim().toLowerCase() === b.title.trim().toLowerCase();
 
 const CLIENT_MAX = 120; // the backend rejects longer; the model never types this field
 function clientString(clientInfo, version) {
@@ -182,7 +189,7 @@ export function createFeedbackHandler({ callEndpoint, version, getClientInfo, ge
       const ids = [...new Set((Array.isArray(args.ids) ? args.ids : []).map(String))];
       if (ids.length === 0) return { error: text(`action "send" needs ids: the draft ids the user named (from action "list").`, true) };
       const unknown = ids.filter((id) => !drafts.some((d) => d.id === id));
-      if (unknown.length) return { error: text(`Unknown draft id(s): ${unknown.join(", ")}. Run action "list" to see the current ids.`, true) };
+      if (unknown.length) return { error: text(`Unknown draft id(s): ${unknown.join(", ")}. A draft that changed since it was listed has a new id. Run action "list" and show the user the current drafts.`, true) };
       return { drafts: ids.map((id) => drafts.find((d) => d.id === id)) };
     });
     if (picked.error) return picked.error;
@@ -249,8 +256,9 @@ export function createFeedbackHandler({ callEndpoint, version, getClientInfo, ge
       }
 
       const drafts = readQueue(path);
-      const draft = { id: draftId(args.type, title), ts: new Date().toISOString(), type: args.type, title, details, area, evidence, client };
-      const idx = drafts.findIndex((d) => d.id === draft.id);
+      const draft = { ts: new Date().toISOString(), type: args.type, title, details, area, evidence, client };
+      draft.id = draftId(draft);
+      const idx = drafts.findIndex((d) => sameIssue(d, draft));
       if (idx >= 0) {
         drafts[idx] = draft;
       } else {
@@ -280,7 +288,7 @@ export function createFeedbackHandler({ callEndpoint, version, getClientInfo, ge
     const ids = [...new Set((Array.isArray(args.ids) ? args.ids : []).map(String))];
     if (ids.length === 0) return text(`action "${action}" needs ids: the draft ids the user named (from action "list").`, true);
     const unknown = ids.filter((id) => !drafts.some((d) => d.id === id));
-    if (unknown.length) return text(`Unknown draft id(s): ${unknown.join(", ")}. Run action "list" to see the current ids.`, true);
+    if (unknown.length) return text(`Unknown draft id(s): ${unknown.join(", ")}. A draft that changed since it was listed has a new id. Run action "list" and show the user the current drafts.`, true);
 
     if (action === "discard") {
       const kept = drafts.filter((d) => !ids.includes(d.id));

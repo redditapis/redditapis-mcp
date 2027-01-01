@@ -47,7 +47,7 @@ check("default queue path is under ~/.redditapis", /\.redditapis\/feedback-queue
   check("draft made no network call", calls.length === 0);
   const q = queue();
   check("one draft on disk", q.length === 1);
-  check("draft id is stable", q[0].id === draftId("bug", "post_comments 502 on deleted post"));
+  check("draft id is derived from the draft", q[0].id === draftId(q[0]));
   check("client is filled from the handshake and version", q[0].client === "claude-code/2.1.259 via redditapis-mcp@9.9.9");
   check("evidence carries mcp_version", q[0].evidence.mcp_version === "9.9.9");
   check("area kept", q[0].area === "posts/comments");
@@ -96,7 +96,7 @@ check("default queue path is under ~/.redditapis", /\.redditapis\/feedback-queue
   check("unknown id is an error", unknown.isError && /Unknown draft id/.test(txt(unknown)));
   check("no call for a refused send", calls.length === 0);
 
-  const id = draftId("bug", "post_comments 502 on deleted post");
+  const id = queue().find((d) => d.type === "bug").id;
   const r = await tool({ action: "send", ids: [id] });
   check("send is not an error", !r.isError, txt(r));
   check("exactly one POST", calls.length === 1);
@@ -114,6 +114,48 @@ check("default queue path is under ~/.redditapis", /\.redditapis\/feedback-queue
   check("failed send names the draft", new RegExp(id).test(txt(r)) && /stayed in the queue/.test(txt(r)));
   check("draft kept", queue().length === 1);
   nextResponse = () => ({ content: [{ type: "text", text: "{}" }] });
+}
+
+// an id the user approved can only send the text they saw
+{
+  const base = { type: "bug", title: "approved title", details: "approved", area: "a", evidence: { note: "n1" } };
+  const only = () => queue().find((d) => d.title.toLowerCase() === "approved title");
+  const before = calls.length;
+  for (const [field, change] of [
+    ["details", { details: "rewritten" }],
+    ["title", { title: "Approved Title" }],
+    ["area", { area: "b" }],
+    ["evidence", { evidence: { note: "n2" } }],
+  ]) {
+    await tool(base);
+    const approved = only().id;
+    await tool(base);
+    check("the same report redrafted keeps its id", only().id === approved);
+    await tool({ ...base, ...change });
+    check(`a changed ${field} replaces the draft under a new id`, queue().length === 2 && only().id !== approved);
+    const r = await tool({ action: "send", ids: [approved] });
+    check(`the approved id cannot send a changed ${field}`, r.isError && /Unknown draft id/.test(txt(r)) && calls.length === before, txt(r));
+  }
+  // The type names the issue too, so a changed type is a second draft; the approved one is untouched.
+  await tool(base);
+  const approvedBug = only().id;
+  await tool({ ...base, type: "idea" });
+  check("a changed type is another draft with its own id", queue().filter((d) => d.title === "approved title").length === 2 && queue().some((d) => d.id === approvedBug && d.type === "bug"));
+  await tool({ action: "discard", ids: queue().filter((d) => d.title === "approved title" && d.type === "idea").map((d) => d.id) });
+  // The client changes the report as well (another app on the same hosted queue).
+  const other = createFeedbackHandler({ callEndpoint, version: "9.9.9", getClientInfo: () => ({ name: "other", version: "1" }), env });
+  await other(base);
+  check("a changed client gives a new id", only().id !== approvedBug);
+  // A draft edited in the file, with its old id left in place, is refused too.
+  const edited = only().id;
+  const raw = JSON.parse(readFileSync(queuePath(env), "utf8"));
+  raw.drafts.find((d) => d.id === edited).details = "edited on disk";
+  writeFileSync(queuePath(env), JSON.stringify(raw));
+  const r = await tool({ action: "send", ids: [edited] });
+  check("an edit in the file is refused under the old id", r.isError && /Unknown draft id/.test(txt(r)) && calls.length === before, txt(r));
+  const now = /^([0-9a-f]{12})  drafted \S+\n\{\n  "type": "bug"/m.exec(txt(await tool({ action: "list" })))[1];
+  await tool({ action: "discard", ids: [now] });
+  check("only the earlier draft is left", queue().length === 1 && queue()[0].type === "missing_capability");
 }
 
 // discard
